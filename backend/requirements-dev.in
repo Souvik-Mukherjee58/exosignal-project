@@ -1,0 +1,11 @@
+# Development and CI dependencies, top-level packages only. requirements-dev.txt is generated from this file and from
+# requirements.in, constrained by requirements.txt so that a runtime package never resolves to another version.
+-c requirements.txt
+-r requirements.in
+pytest==9.0.3
+httpx==0.28.1  # required by starlette.testclient (FastAPI TestClient)
+pytest-cov>=5.0.0
+hypothesis==6.170.27  # property-based tests for the ranking metrics; derandomized in the tests, so CI is deterministic
+ruff==0.8.4  # must match the ruff-pre-commit rev in .pre-commit-config.yaml (CI and hook must format identically)
+mypy>=1.13.0
+astroquery>=0.4.7

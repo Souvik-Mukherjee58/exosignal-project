@@ -1,0 +1,21 @@
+# Runtime dependencies, top-level packages only. requirements.txt is generated from this file (see CONTRIBUTING.md).
+fastapi==0.165.0
+starlette==1.10.0  # pinned: security fixes; installed by fastapi
+uvicorn[standard]==0.32.1
+pandas==2.2.3
+numpy==2.1.3
+scikit-learn==1.5.2
+scipy==1.14.1
+joblib==1.4.2
+pydantic==2.10.4
+pydantic-settings==2.7.0
+requests==2.34.2
+lightgbm==4.7.0
+duckdb==2.0.0
+pyarrow==26.0.1
+filelock==4.3.2  # cross-process lock for model registry mutations (docs/adr/0008)
+# opentelemetry-api is installed by fastapi without an upper bound. 1.46.0 (released 2026-12-04) does not work with
+# fastapi 0.165.0's telemetry middleware: every request raises
+# "TypeError: get_logger() takes 1 positional argument but 3 positional arguments ... were given".
+# Pinned until fastapi is upgraded and the pair is tested together.
+opentelemetry-api==1.45.3
