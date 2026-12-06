@@ -72,6 +72,32 @@ def test_pytest_is_a_development_requirement_only():
     assert "pytest" in _requirement_names(BACKEND / "requirements-dev.txt")
 
 
+def _requirement_entries(path: Path) -> list:
+    """One string per requirement: backslash continuations joined, comments and blank lines dropped."""
+    entries, current = [], ""
+    for line in path.read_text(encoding="utf-8").splitlines():
+        text = line.split("#")[0].strip()
+        continued = text.endswith("\\")
+        current = f"{current} {text.rstrip(chr(92)).strip()}".strip()
+        if not continued:
+            if current:
+                entries.append(current)
+            current = ""
+    if current:
+        entries.append(current)
+    return entries
+
+
+PINNED_WITH_HASHES = re.compile(r"[A-Za-z0-9_.\-]+(\[[A-Za-z0-9_,.\-]+\])?==\S+( --hash=sha256:[0-9a-f]{64})+")
+
+
+def test_runtime_requirements_are_pinned_with_hashes():
+    entries = _requirement_entries(BACKEND / "requirements.txt")
+    assert entries, "requirements.txt lists no requirements"
+    unpinned = [entry for entry in entries if not PINNED_WITH_HASHES.fullmatch(entry)]
+    assert unpinned == []
+
+
 def test_runtime_image_carries_no_test_configuration():
     assert "pytest.ini" not in (BACKEND / "Dockerfile").read_text(encoding="utf-8")
 

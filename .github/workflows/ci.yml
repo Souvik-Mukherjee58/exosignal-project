@@ -40,7 +40,7 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements-dev.txt
+          pip install --require-hashes -r requirements-dev.txt
 
       - name: Lint with Ruff
         run: ruff check app tests
@@ -91,7 +91,7 @@ jobs:
         # requirements-dev.txt: this job runs pytest, which is not a runtime requirement
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements-dev.txt
+          pip install --require-hashes -r requirements-dev.txt
 
       - name: Execute build pipeline on small fixture and validate evaluation report schema
         run: |
@@ -123,7 +123,7 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt
+          pip install --require-hashes -r requirements.txt
 
       - name: Run ML ranking benchmark gate
         # Runs the benchmark only with >= 15 human-verified labels; otherwise validates the committed
@@ -163,7 +163,7 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt
+          pip install --require-hashes -r requirements.txt
 
       - name: Verify checksums and reproduce the catalog from its sources
         run: python ../scripts/reproduce_artifact.py
@@ -230,7 +230,7 @@ jobs:
         working-directory: backend
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt -r requirements-dev.txt
+          pip install --require-hashes -r requirements-dev-win.txt
 
       - name: Provenance tests and catalog reproduction
         working-directory: backend

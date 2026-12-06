@@ -43,6 +43,14 @@ Changes to the following paths are strictly guarded and will trigger CI failure 
   python scripts/guard_changes.py --full
   ```
 
+## Python dependencies
+
+- `backend/requirements.in` and `backend/requirements-dev.in` list the top-level packages; edit only these.
+- `backend/requirements.txt` and `backend/requirements-dev.txt` are generated from them, with every version pinned and hashed. CI's Linux jobs and the Docker image install them with `pip install --require-hashes`; CI's Windows job installs `requirements-dev-win.txt`.
+- Generated on Linux and Python 3.11 by the lock workflow; never compile locally on another platform and commit the result.
+- To update: change the `.in` file and push it. Run the **Compile Python lock files** workflow (`gh workflow run lock.yml`), then download its artifacts with `gh run download <run-id>`. Review the diff and commit the generated files.
+- On Windows, install `backend/requirements-dev-win.txt` instead: `pip install --require-hashes -r requirements-dev-win.txt`. The Linux files pin uvloop, which does not install on Windows. The same workflow generates the Windows file from the same `.in` files.
+
 ## Known local issues
 
 ### Vitest fails on Windows with "Vitest failed to find the current suite" or "Cannot read properties of undefined (reading 'config')"
