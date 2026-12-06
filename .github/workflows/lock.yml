@@ -3,6 +3,7 @@ name: Compile Python lock files
 # Manual only. Generates backend/requirements.txt and backend/requirements-dev.txt (with hashes) from the .in files on
 # Linux and Python 3.11, the platform of CI and of the Docker image, and uploads them as a run artifact. It commits and
 # pushes nothing: download the artifact (`gh run download <run-id>`), review the diff and commit it. See CONTRIBUTING.md.
+# A second job compiles requirements-dev-win.txt on Windows and Python 3.11, for Windows contributors only.
 on:
   workflow_dispatch:
 
@@ -47,4 +48,49 @@ jobs:
           path: |
             backend/requirements.txt
             backend/requirements-dev.txt
+          retention-days: 7
+
+  # The Linux files pin Linux-only packages (uvloop) and lack Windows-only ones (colorama), so they do not install on
+  # Windows. This job compiles requirements-dev-win.txt for Windows contributors; CI and Docker stay on the Linux files.
+  compile-windows:
+    name: Compile Windows dev lock file (Windows, Python 3.11)
+    runs-on: windows-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install pip-tools
+        run: |
+          python --version
+          python -m pip --version
+          python -m pip install --no-cache-dir pip-tools==7.7.0
+
+      - name: Record what makes the lock
+        run: |
+          python --version
+          pip-compile --version
+
+      # requirements-dev.in constrains itself with requirements.txt, so the runtime file is compiled first, on Windows,
+      # and used only on the runner; it is not uploaded.
+      - name: Compile requirements.txt (runner only), then requirements-dev-win.txt
+        working-directory: backend
+        run: |
+          pip-compile --generate-hashes --strip-extras --allow-unsafe --no-emit-index-url --output-file requirements.txt requirements.in
+          pip-compile --generate-hashes --strip-extras --allow-unsafe --no-emit-index-url --output-file requirements-dev-win.txt requirements-dev.in
+
+      - name: Checksum of the result
+        working-directory: backend
+        run: Get-FileHash -Algorithm SHA256 requirements-dev-win.txt | Format-List Hash, Path
+
+      - name: Upload the Windows lock file
+        uses: actions/upload-artifact@v4
+        with:
+          name: python-lock-files-windows
+          path: backend/requirements-dev-win.txt
           retention-days: 7
