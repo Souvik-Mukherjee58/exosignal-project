@@ -9,6 +9,7 @@ import logging
 from typing import Any, List, Tuple
 
 import pytest
+from committed_hashes import hash_of_committed_file
 from fastapi.testclient import TestClient
 
 from app.main import app
@@ -76,7 +77,11 @@ def test_a_model_that_does_not_match_the_catalog_is_not_ready(
     other = version_dir / "ltr_model_b.joblib"  # the same build's feature-ablation model
     catalog = engine.get_cursor().execute("SELECT * FROM planets").df()
     report = check_model_matches_catalog(
-        ExoSignalLTRModel.load(str(other)), other, engine.active_version, engine.artifacts_dir, catalog
+        ExoSignalLTRModel.load(str(other), expected_sha256=hash_of_committed_file(other)),
+        other,
+        engine.active_version,
+        engine.artifacts_dir,
+        catalog,
     )
     monkeypatch.setattr(explainability, "check_model_matches_catalog", lambda *a, **k: report)
     monkeypatch.setattr(SHAPExplainer, "_instance", None)

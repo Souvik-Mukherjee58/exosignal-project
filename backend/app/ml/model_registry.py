@@ -29,7 +29,6 @@ Transactions (docs/adr/0008-registry-transactions.md):
 import copy
 import datetime
 import enum
-import hashlib
 import json
 import logging
 import os
@@ -45,6 +44,7 @@ from typing import Any, Dict, List, NamedTuple, Optional, Tuple, cast
 from filelock import FileLock
 
 from app.config import resolve_artifacts_dir
+from app.integrity import sha256_file
 
 logger = logging.getLogger(__name__)
 
@@ -256,12 +256,8 @@ class ModelRegistry:
 
     @staticmethod
     def _compute_checksum(filepath: Path) -> str:
-        """Compute SHA256 checksum of a file."""
-        sha = hashlib.sha256()
-        with open(filepath, "rb") as f:
-            while chunk := f.read(65536):
-                sha.update(chunk)
-        return sha.hexdigest()
+        """Compute SHA256 checksum of a file (the shared app.integrity.sha256_file)."""
+        return sha256_file(filepath)
 
     # ── committed entries (visibility) ─────────────────────────────────────────────────────────────────
 

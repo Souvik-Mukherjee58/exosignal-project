@@ -15,8 +15,9 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.api import v1
-from app.artifacts import ArtifactResolutionError, resolve_active_artifact
+from app.artifacts import ArtifactResolutionError, resolve_active_artifact, verify_required_pickles
 from app.config import APP_VERSION, resolve_artifacts_dir, settings
+from app.integrity import ArtifactIntegrityError
 from app.ml.model_consistency import ExplanationsUnavailable
 from app.observability import (
     UNEXPECTED_ERROR_MESSAGE,
@@ -50,10 +51,13 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
     # Resolve the version once: the pointer is read here and nowhere else while the app runs. Without a valid
     # one the app refuses to start, so it can never serve a version the registry did not name.
+    # Every pickle it will load is checked against its recorded SHA-256 here too: a corrupted or swapped model
+    # stops startup (docs/adr/0010).
     artifacts_dir = resolve_artifacts_dir()
     try:
         artifact = resolve_active_artifact(artifacts_dir)
-    except ArtifactResolutionError as exc:
+        verify_required_pickles(artifact)
+    except (ArtifactResolutionError, ArtifactIntegrityError) as exc:
         logger.error("Refusing to start: %s (artifacts directory: %s)", exc, artifacts_dir)
         raise
 

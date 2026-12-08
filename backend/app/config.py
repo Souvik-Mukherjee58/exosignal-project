@@ -2,13 +2,17 @@
 
 import json
 from pathlib import Path
-from typing import Any, List, Optional, Union
+from typing import Any, FrozenSet, List, Optional, Union
 
-from pydantic import field_validator
+from pydantic import ModelWrapValidatorHandler, PrivateAttr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # The one version string of the API (FastAPI metadata, /, /health and /metrics).
 APP_VERSION = "0.3.0"
+
+# Settings that no longer exist and must not be ignored silently: startup refuses them (app.artifacts). They are
+# not fields: a .env file still hands them to the validator below, which records that they were set.
+REMOVED_SETTINGS = ("ARTIFACT_VERSION",)
 
 
 class Settings(BaseSettings):
@@ -49,10 +53,7 @@ class Settings(BaseSettings):
     JWST_TARGETS_PATH: Path = Path("data/reference/jwst_transmission_targets.csv")
     PROCESSED_DATA_FILE: Path = Path("data/processed/processed_exoplanets.csv")
 
-    # Artifacts paths
-    # Removed: the registry pointer chooses the version. Kept only so that startup can refuse a deployment that
-    # still sets it (see app.artifacts), instead of ignoring it.
-    ARTIFACT_VERSION: Optional[str] = None
+    # Artifacts paths (the version is chosen by the registry pointer; ARTIFACT_VERSION is refused, see REMOVED_SETTINGS)
     ARTIFACTS_DIR: Path = Path("artifacts")
     ACTIVE_VERSION_FILE: Path = Path("artifacts/active_version.txt")
 
@@ -64,6 +65,30 @@ class Settings(BaseSettings):
     API_TIMEOUT: int = 30  # Timeout for external API requests in seconds
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+
+    _removed_variables: FrozenSet[str] = PrivateAttr(default=frozenset())
+
+    @model_validator(mode="wrap")
+    @classmethod
+    def record_removed_settings(cls, data: Any, handler: ModelWrapValidatorHandler["Settings"]) -> "Settings":
+        """Record which removed settings the input set (a .env file passes them as extra keys), then validate.
+
+        A wrap validator: it sees the raw input, as a before-validator would, and can also keep what it saw on the
+        instance without declaring a field.
+        """
+        present = frozenset(
+            name
+            for name in REMOVED_SETTINGS
+            for key, value in (data.items() if isinstance(data, dict) else ())
+            if str(key).upper() == name and str(value or "").strip()
+        )
+        instance = handler(data)
+        instance._removed_variables = present
+        return instance
+
+    def removed_variables(self) -> FrozenSet[str]:
+        """The removed settings (REMOVED_SETTINGS) that this configuration's input set to a non-empty value."""
+        return self._removed_variables
 
     @field_validator("CORS_ORIGINS", mode="before")
     @classmethod
@@ -131,4 +156,4 @@ def resolve_artifacts_dir(artifacts_dir: Optional[Union[str, Path]] = None) -> P
     return p
 
 
-__all__ = ["APP_VERSION", "Settings", "resolve_artifacts_dir", "settings"]
+__all__ = ["APP_VERSION", "REMOVED_SETTINGS", "Settings", "resolve_artifacts_dir", "settings"]

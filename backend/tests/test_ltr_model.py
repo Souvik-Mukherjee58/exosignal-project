@@ -1,5 +1,6 @@
 """Tests for Supervised Learning-to-Rank (LTR) LightGBM model, feature importances, and endpoints."""
 
+import hashlib
 import time
 
 import numpy as np
@@ -149,7 +150,8 @@ def test_ltr_model_serialization(tmp_path, processed_df):
     model.save(str(save_path))
     assert save_path.exists()
 
-    loaded = ExoSignalLTRModel.load(str(save_path))
+    # The file was written by this test a line above: its hash is measured here, not recorded anywhere.
+    loaded = ExoSignalLTRModel.load(str(save_path), expected_sha256=hashlib.sha256(save_path.read_bytes()).hexdigest())
     assert loaded.is_fitted
 
     preds_orig = model.predict_priority_scores(train_df.head(20))

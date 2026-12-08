@@ -5,6 +5,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from app.artifacts import resolve_active_artifact
 from app.ml import ltr_model
 from app.ml.evaluation import split_temporal_dataset
 from app.ml.ground_truth import generate_ground_truth_labels
@@ -30,7 +31,8 @@ def test_active_artifact_still_loads_and_scores(labelled_catalog):
     active_version = (ARTIFACTS_DIR / "active_version.txt").read_text().strip()
     artifact = ARTIFACTS_DIR / active_version / "ltr_model.joblib"
 
-    ranker = PriorityRanker.load(str(artifact))
+    recorded = resolve_active_artifact(ARTIFACTS_DIR).expected_sha256("ltr_model.joblib")
+    ranker = PriorityRanker.load(str(artifact), expected_sha256=recorded)
 
     assert ranker.is_fitted
     assert isinstance(ranker.feature_extractor, RankerFeatureExtractor)

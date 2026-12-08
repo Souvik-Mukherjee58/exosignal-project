@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from committed_hashes import hash_of_committed_file
 from fastapi.testclient import TestClient
 
 from app.main import app
@@ -38,7 +39,7 @@ def served() -> Any:
 def _check(model_path: Path, served: Any, artifacts_dir: Any = None, catalog: Any = None) -> ModelConsistencyReport:
     engine, full_catalog, _ = served
     return check_model_matches_catalog(
-        ExoSignalLTRModel.load(str(model_path)),
+        ExoSignalLTRModel.load(str(model_path), expected_sha256=hash_of_committed_file(model_path)),
         model_path,
         engine.active_version,
         Path(artifacts_dir or engine.artifacts_dir),
@@ -107,7 +108,13 @@ def test_an_older_catalog_is_compared_on_the_unlabelled_planets(served: Any) -> 
 def test_no_served_version_means_the_model_cannot_be_verified(served: Any) -> None:
     engine, catalog, version_dir = served
     path = version_dir / "ltr_model.joblib"
-    report = check_model_matches_catalog(ExoSignalLTRModel.load(str(path)), path, None, engine.artifacts_dir, catalog)
+    report = check_model_matches_catalog(
+        ExoSignalLTRModel.load(str(path), expected_sha256=hash_of_committed_file(path)),
+        path,
+        None,
+        engine.artifacts_dir,
+        catalog,
+    )
     assert "the query engine reports no served artifact version" in report.problems
 
 

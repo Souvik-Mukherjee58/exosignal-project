@@ -16,10 +16,13 @@ from typing import Any, Dict, Hashable, List, Mapping, Optional, Tuple
 import numpy as np
 import pandas as pd
 
+from app.artifacts import ActiveArtifact
 from app.ml.ltr_model import RAW_INPUT_COLUMNS, PriorityRanker
 from app.ml.model_consistency import ExplanationsUnavailable, ModelConsistencyReport, check_model_matches_catalog
 
 logger = logging.getLogger(__name__)
+
+MODEL_FILE = "ltr_model.joblib"  # the served model, in the served version's directory
 
 # Features of one planet: scaled model input (shape (1, n)) and raw values. Bounded: the catalog has ~6,000 planets.
 FeatureCacheEntry = Tuple[np.ndarray, Dict[str, Any]]
@@ -246,10 +249,12 @@ class SHAPExplainer:
     # Set when the startup check found that the model is not the served one: explanations stay off until restart.
     _unavailable: Optional[ExplanationsUnavailable] = None
 
-    def __init__(self, model_path: Optional[str] = None):
-        self.model_path = model_path or self._resolve_model_path()
+    def __init__(self) -> None:
+        # The served version's model and its recorded SHA-256, from the one resolved version (docs/adr/0010).
+        artifact = self._served_artifact()
+        self.model_path: Path = artifact.file(MODEL_FILE)
         self.consistency: Optional[ModelConsistencyReport] = None
-        self.ltr_model = PriorityRanker.load(str(self.model_path))
+        self.ltr_model = PriorityRanker.load(self.model_path, expected_sha256=artifact.expected_sha256(MODEL_FILE))
         self.feature_names = self.ltr_model.feature_extractor.feature_names
         # Features per planet input: the per-row pandas path costs ~9 ms, a lookup ~0.01 ms.
         self._feature_cache: Dict[Tuple[Hashable, ...], FeatureCacheEntry] = {}
@@ -276,7 +281,7 @@ class SHAPExplainer:
         return len(self._feature_cache)
 
     @classmethod
-    def get_instance(cls, model_path: Optional[str] = None) -> "SHAPExplainer":
+    def get_instance(cls) -> "SHAPExplainer":
         """The explainer of the served model, verified once against the served catalog.
 
         Raises ExplanationsUnavailable when the model is not, or cannot be shown to be, the model that scored
@@ -287,7 +292,7 @@ class SHAPExplainer:
             if cls._instance is None:
                 if cls._unavailable is not None:
                     raise cls._unavailable
-                explainer = cls(model_path=model_path)
+                explainer = cls()
                 explainer._verify_against_served_catalog()  # raises before the instance is published
                 cls._instance = explainer
             return cls._instance
@@ -314,14 +319,15 @@ class SHAPExplainer:
             report.max_score_difference,
         )
 
-    def _resolve_model_path(self) -> Path:
-        """The model of the version the engine serves: one resolved version, never the pointer read again.
+    @staticmethod
+    def _served_artifact() -> ActiveArtifact:
+        """The version the engine serves: one resolved version, never the pointer read again.
 
         The explainer loads lazily; asking the pointer here could name a version promoted after startup.
         """
         from app.services.query_engine import CatalogQueryEngine
 
-        return CatalogQueryEngine.get_instance().artifact.file("ltr_model.joblib")
+        return CatalogQueryEngine.get_instance().artifact
 
     def _format_raw_value(self, feature: str, val: Any) -> str:
         """Format raw physical feature value with appropriate physical unit."""

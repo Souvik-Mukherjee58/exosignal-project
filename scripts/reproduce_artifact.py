@@ -14,7 +14,6 @@ Exit code 0 if everything agrees, 1 otherwise.
 
 from __future__ import annotations
 
-import hashlib
 import json
 import sys
 from pathlib import Path
@@ -23,17 +22,19 @@ from typing import List
 import numpy as np
 import pandas as pd
 
+# From this file's own location, not the working directory: CI runs it from backend/, on Linux and on Windows.
 BACKEND = Path(__file__).resolve().parent.parent / "backend"
 sys.path.insert(0, str(BACKEND))
+
+from app.integrity import sha256_file  # noqa: E402 - needs the sys.path entry above
+
+# The app's hashing function, under the name this script has always used (one implementation: docs/adr/0010).
+sha256 = sha256_file
 
 TOLERANCE = 1e-9  # relative and absolute; columns of the same formula differ by a few 1e-16 between library versions
 # Cross-validated scores come from an iterative solver: last-bit differences of the inputs and other CPU instructions move
 # them by up to 1.5e-4 points (of 100; Windows and Linux, six OpenBLAS kernels). Ranks were equal everywhere and must be.
 SOLVER_COLUMNS = {"oof_raw_score": 1e-4, "oof_priority_score": 1e-2, "priority_score": 1e-2, "ml_priority_score": 1e-2}
-
-
-def sha256(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def differing_rows(new: pd.Series, served: pd.Series, absolute: float = TOLERANCE) -> int:
@@ -88,7 +89,10 @@ def check_content(version_dir: Path) -> List[str]:
         out_of_fold = ltr_model.compute_out_of_fold_predictions(
             eligible, feature_variant="A", random_state=settings.RANDOM_STATE
         )
-        model = ltr_model.ExoSignalLTRModel.load(str(version_dir / "ltr_model.joblib"))
+        entry = json.loads((version_dir / "registry_entry.json").read_text(encoding="utf-8"))
+        model = ltr_model.ExoSignalLTRModel.load(
+            str(version_dir / "ltr_model.joblib"), expected_sha256=entry["artifacts"]["model"]["sha256"]
+        )
         result = model.score_catalog(scored, oof_predictions=out_of_fold)
         labelled = ground_truth.generate_ground_truth_labels(scored)
     finally:

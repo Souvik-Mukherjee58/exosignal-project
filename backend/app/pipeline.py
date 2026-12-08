@@ -7,7 +7,6 @@ Usage:
 
 import argparse
 import datetime
-import hashlib
 import json
 import logging
 from pathlib import Path
@@ -17,6 +16,7 @@ import numpy as np
 import pandas as pd
 
 from app.config import settings
+from app.integrity import sha256_file
 from app.ml.anomaly_detection import AnomalyDetector
 from app.ml.evaluation import RankingBenchmarkSuite
 from app.ml.ground_truth import generate_ground_truth_labels
@@ -34,12 +34,8 @@ REGISTRY_METRICS = ("ap", "ap_ci95", "ndcg@10", "ndcg@25", "map", "precision@10"
 
 
 def compute_sha256(filepath: Path) -> str:
-    """Compute SHA256 hash of a file."""
-    hasher = hashlib.sha256()
-    with open(filepath, "rb") as f:
-        while chunk := f.read(65536):
-            hasher.update(chunk)
-    return hasher.hexdigest()
+    """Compute SHA256 hash of a file (the shared app.integrity.sha256_file)."""
+    return sha256_file(filepath)
 
 
 def build_artifacts(

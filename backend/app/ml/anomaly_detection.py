@@ -9,6 +9,8 @@ from sklearn.ensemble import IsolationForest
 from sklearn.neighbors import LocalOutlierFactor
 from sklearn.preprocessing import RobustScaler
 
+from app.integrity import load_verified
+
 
 class AnomalyDetector:
     """
@@ -134,9 +136,11 @@ class AnomalyDetector:
             filepath,
         )
 
-    def load_model(self, filepath: str) -> None:
-        """Load fitted model state from disk."""
-        data = joblib.load(filepath)
+    def load_model(self, filepath: str, *, expected_sha256: str) -> None:
+        """Load fitted model state from disk, only after its bytes match expected_sha256 (docs/adr/0010)."""
+        if not isinstance(expected_sha256, str):
+            raise ValueError("AnomalyDetector.load_model needs expected_sha256 when a path is given")
+        data = load_verified(filepath, expected_sha256)
         self.isolation_forest = data["isolation_forest"]
         self.scaler = data["scaler"]
         self.feature_names = data["feature_names"]

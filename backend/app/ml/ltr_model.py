@@ -19,7 +19,7 @@ Redesigned Model Architecture:
 """
 
 from pathlib import Path
-from typing import Any, Dict, List, Mapping, Optional, Tuple, Union, cast
+from typing import Any, Dict, List, Mapping, Optional, Tuple, Union, cast, overload
 
 import joblib
 import lightgbm as lgb
@@ -29,6 +29,7 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.model_selection import StratifiedGroupKFold
 from sklearn.preprocessing import StandardScaler
 
+from app.integrity import load_verified
 from app.ml.ground_truth import estimate_planet_mass, generate_ground_truth_labels, get_kempton_size_class_and_threshold
 
 # Core physical and derived interaction features used by the ranker
@@ -658,22 +659,38 @@ class PriorityRanker:
         }
         joblib.dump(bundle, str(path))
 
+    @overload
     @classmethod
-    def load(cls, filepath: Optional[Union[str, Path]] = None) -> "PriorityRanker":
-        """Deserialize model bundle from disk. Defaults to active version if filepath is omitted."""
+    def load(cls) -> "PriorityRanker": ...
+
+    @overload
+    @classmethod
+    def load(cls, filepath: Union[str, Path], *, expected_sha256: str) -> "PriorityRanker": ...
+
+    @classmethod
+    def load(
+        cls, filepath: Optional[Union[str, Path]] = None, *, expected_sha256: Optional[str] = None
+    ) -> "PriorityRanker":
+        """Deserialize the model bundle, only after its bytes match a SHA-256 (docs/adr/0010).
+
+        Without a path: the active version's model and the SHA-256 its registry_entry.json records. With a path,
+        expected_sha256 is required; there is no way to load a model file without one.
+        """
         if filepath is None:
             from app.artifacts import resolve_active_artifact
             from app.config import resolve_artifacts_dir
 
-            filepath = resolve_active_artifact(resolve_artifacts_dir(), require=("ltr_model.joblib",)).file(
-                "ltr_model.joblib"
-            )
+            artifact = resolve_active_artifact(resolve_artifacts_dir(), require=("ltr_model.joblib",))
+            filepath = artifact.file("ltr_model.joblib")
+            expected_sha256 = artifact.expected_sha256("ltr_model.joblib")
+        elif expected_sha256 is None:
+            raise ValueError("PriorityRanker.load needs expected_sha256 when a path is given")
 
         path = Path(filepath)
         if not path.exists():
             raise FileNotFoundError(f"Model artifact not found at {path}")
 
-        bundle = joblib.load(str(path))
+        bundle = load_verified(path, expected_sha256)
         instance = cls(
             model_type=bundle.get("model_type", "logistic"),
             feature_variant=bundle["hyperparameters"].get("feature_variant", "A"),

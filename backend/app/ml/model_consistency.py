@@ -13,7 +13,6 @@ It fails closed: if the served version records no checksum, or the catalog has n
 model cannot be verified and the check fails.
 """
 
-import hashlib
 import json
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -21,6 +20,8 @@ from typing import Any, Dict, List, Optional, Protocol, Tuple
 
 import numpy as np
 import pandas as pd
+
+from app.integrity import sha256_file
 
 SCORE_TOLERANCE = 0.01  # score points (0 to 100), the tolerance of the served-score flag in explanations
 
@@ -68,7 +69,7 @@ class ExplanationsUnavailable(RuntimeError):
 
 
 def _sha256(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    return sha256_file(path)
 
 
 def recorded_model_sha256(version_dir: Path) -> Optional[str]:

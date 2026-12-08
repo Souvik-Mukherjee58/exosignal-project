@@ -5,6 +5,8 @@ root-level fallback for optional files. All fixtures are SYNTHETIC TEST DATA bui
 copy the served catalog into it because DuckDB needs a real Parquet file.
 """
 
+import hashlib
+import json
 import logging
 import re
 import shutil
@@ -35,6 +37,7 @@ BACKEND = Path(__file__).resolve().parent.parent
 COMMITTED = BACKEND / "artifacts"
 COMMITTED_VERSION = (COMMITTED / POINTER_FILE).read_text(encoding="utf-8").strip()
 SYNTHETIC = b"SYNTHETIC TEST DATA"
+SYNTHETIC_SHA256 = hashlib.sha256(SYNTHETIC).hexdigest()
 ABSOLUTE_PATH = re.compile(r"[A-Za-z]:[\\/]|/(?:app|home|tmp|Users|var|private)/")
 PROPERTY = settings(derandomize=True, max_examples=100, deadline=None, database=None)
 
@@ -42,12 +45,18 @@ PROPERTY = settings(derandomize=True, max_examples=100, deadline=None, database=
 def make_artifacts(
     root: Path, versions: Any = ("v1",), pointer: Optional[str] = "v1", files: Any = REQUIRED_FILES
 ) -> Path:
-    """An artifacts directory of SYNTHETIC TEST DATA; pointer=None writes no pointer file."""
+    """An artifacts directory of SYNTHETIC TEST DATA; pointer=None writes no pointer file.
+
+    A version holding the model also gets the registry_entry.json the registry would write: its SHA-256.
+    """
     artifacts = root / "artifacts"
     for version in versions:
         (artifacts / version).mkdir(parents=True)
         for name in files:
             (artifacts / version / name).write_bytes(SYNTHETIC)
+        if "ltr_model.joblib" in files:
+            entry = {"version": version, "artifacts": {"model": {"sha256": SYNTHETIC_SHA256}, "parquet": {}}}
+            (artifacts / version / "registry_entry.json").write_text(json.dumps(entry), encoding="utf-8")
     if pointer is not None:
         (artifacts / POINTER_FILE).write_text(pointer, encoding="utf-8")
     return artifacts
@@ -475,3 +484,164 @@ def test_any_pointer_resolves_inside_the_artifacts_directory_or_raises_the_one_e
         assert result.version_dir.parent == inside
         for name in REQUIRED_FILES:
             assert result.file(name).is_relative_to(inside)
+
+
+# ── 12. the model's SHA-256 comes from registry_entry.json, or the version is not served (ADR 0010) ───────────
+
+
+def _write_entry(artifacts: Path, version: str, text: str) -> None:
+    (artifacts / version / "registry_entry.json").write_text(text, encoding="utf-8")
+
+
+def test_the_resolved_version_carries_the_recorded_hash_of_the_model(tmp_path: Path) -> None:
+    result = resolve_active_artifact(make_artifacts(tmp_path))
+    assert result.expected_sha256("ltr_model.joblib") == SYNTHETIC_SHA256
+
+
+def test_a_version_without_registry_entry_json_is_not_served(tmp_path: Path) -> None:
+    artifacts = make_artifacts(tmp_path)
+    (artifacts / "v1" / "registry_entry.json").unlink()
+    with pytest.raises(ArtifactResolutionError) as caught:
+        resolve_active_artifact(artifacts)
+    assert (
+        str(caught.value) == "version 'v1' has no registry_entry.json, so the SHA-256 of 'ltr_model.joblib' is unknown"
+    )
+
+
+@pytest.mark.parametrize(
+    "text,message",
+    [
+        ("{ not json", "registry_entry.json of version 'v1' cannot be read as JSON"),
+        (
+            "[]",
+            "registry_entry.json of version 'v1' records no SHA-256 for 'ltr_model.joblib' (artifacts.model.sha256)",
+        ),
+        (
+            '{"artifacts": {}}',
+            "registry_entry.json of version 'v1' records no SHA-256 for 'ltr_model.joblib' (artifacts.model.sha256)",
+        ),
+        (
+            '{"artifacts": {"model": {"sha256": null}}}',
+            "registry_entry.json of version 'v1' records no SHA-256 for 'ltr_model.joblib' (artifacts.model.sha256)",
+        ),
+    ],
+    ids=["not JSON", "not an object", "no model entry", "sha256 null"],
+)
+def test_an_entry_without_a_usable_model_hash_is_not_served(tmp_path: Path, text: str, message: str) -> None:
+    artifacts = make_artifacts(tmp_path)
+    _write_entry(artifacts, "v1", text)
+    with pytest.raises(ArtifactResolutionError) as caught:
+        resolve_active_artifact(artifacts)
+    assert str(caught.value) == message
+
+
+@pytest.mark.parametrize(
+    "value",
+    [SYNTHETIC_SHA256[:63], SYNTHETIC_SHA256 + "0", "g" + SYNTHETIC_SHA256[1:], SYNTHETIC_SHA256.upper(), "", 12345],
+    ids=["63 chars", "65 chars", "non-hex", "uppercase", "empty", "int"],
+)
+def test_a_malformed_recorded_hash_is_not_served(tmp_path: Path, value: Any) -> None:
+    artifacts = make_artifacts(tmp_path)
+    _write_entry(artifacts, "v1", json.dumps({"artifacts": {"model": {"sha256": value}}}))
+    with pytest.raises(ArtifactResolutionError) as caught:
+        resolve_active_artifact(artifacts)
+    assert str(caught.value) == (
+        "registry_entry.json of version 'v1' records a malformed SHA-256 for 'ltr_model.joblib' "
+        "(64 lowercase hex characters expected)"
+    )
+
+
+def test_an_engine_only_resolve_with_a_broken_entry_still_serves_the_catalog(tmp_path: Path, isolated: None) -> None:
+    artifacts = real_artifacts(tmp_path, versions=("v1",), pointer="v1")
+    _write_entry(artifacts, "v1", "{ not json")
+    engine = CatalogQueryEngine(artifacts_dir=str(artifacts))
+    try:
+        assert engine.count_records() > 0  # the catalog needs no pickle, so no hash
+        with pytest.raises(ArtifactResolutionError) as caught:
+            engine.artifact.expected_sha256("ltr_model.joblib")  # the problem is kept and raised when asked
+        assert str(caught.value) == "registry_entry.json of version 'v1' cannot be read as JSON"
+    finally:
+        engine.close()
+    with pytest.raises(ArtifactResolutionError):
+        resolve_active_artifact(artifacts)  # the model is required: refused at resolution
+
+
+def _corrupt(version_dir: Path, how: str) -> None:
+    if how == "no registry_entry.json":
+        (version_dir / "registry_entry.json").unlink()
+    elif how == "no recorded hash":
+        entry = json.loads((version_dir / "registry_entry.json").read_text(encoding="utf-8"))
+        del entry["artifacts"]["model"]["sha256"]
+        (version_dir / "registry_entry.json").write_text(json.dumps(entry), encoding="utf-8")
+    else:  # one flipped byte in the model
+        data = bytearray((version_dir / "ltr_model.joblib").read_bytes())
+        data[len(data) // 2] ^= 1
+        (version_dir / "ltr_model.joblib").write_bytes(bytes(data))
+
+
+@pytest.mark.parametrize(
+    "how,error",
+    [
+        ("no registry_entry.json", "has no registry_entry.json"),
+        ("no recorded hash", "records no SHA-256 for 'ltr_model.joblib'"),
+        ("flipped byte", "ltr_model.joblib failed its integrity check: expected SHA-256 {recorded}…, got "),
+    ],
+)
+def test_the_app_refuses_to_start_unless_the_model_matches_its_recorded_hash(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    isolated: None,
+    how: str,
+    error: str,
+) -> None:
+    from app.integrity import ArtifactIntegrityError
+
+    artifacts = real_artifacts(tmp_path, versions=(COMMITTED_VERSION,), pointer=COMMITTED_VERSION)
+    _corrupt(artifacts / COMMITTED_VERSION, how)
+    serve(monkeypatch, artifacts)
+    with caplog.at_level(logging.ERROR, logger="app.main"):
+        with pytest.raises((ArtifactResolutionError, ArtifactIntegrityError)) as caught:
+            with TestClient(app):
+                pytest.fail("the app started")
+    committed_entry = json.loads((COMMITTED / COMMITTED_VERSION / "registry_entry.json").read_text(encoding="utf-8"))
+    assert error.format(recorded=committed_entry["artifacts"]["model"]["sha256"][:12]) in str(caught.value)
+    assert str(tmp_path) not in str(caught.value) and not ABSOLUTE_PATH.search(str(caught.value))
+    assert any(r.levelno >= logging.ERROR and "Refusing to start" in r.getMessage() for r in caplog.records)
+
+
+def test_the_app_starts_on_the_committed_artifact_and_reports_the_same_model_file(isolated: None) -> None:
+    with TestClient(app) as client:
+        assert client.get("/ready").status_code == 200
+        explainer = client.get("/metrics").json()["subsystems"]["shap_explainer"]
+    assert explainer["status"] == "ok"
+    assert explainer["model_file"] == "ltr_model.joblib"  # /metrics is not covered by the golden responses
+    assert Path(str(SHAPExplainer._instance.model_path)).parent.name == COMMITTED_VERSION  # type: ignore[union-attr]
+
+
+# ── 13. ARTIFACT_VERSION: no field under any name; refused from the environment and from a .env file ──────────
+
+
+def test_settings_has_no_artifact_version_field_under_any_name() -> None:
+    from app.config import Settings
+
+    assert "ARTIFACT_VERSION" not in Settings.model_fields
+    assert not [name for name in Settings.model_fields if name.lower() == "artifact_version"]
+    assert not hasattr(app_settings, "ARTIFACT_VERSION") and not hasattr(app_settings, "artifact_version")
+
+
+def test_the_removed_variable_in_a_dotenv_file_is_refused_not_ignored(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.config import Settings
+
+    monkeypatch.delenv("ARTIFACT_VERSION", raising=False)
+    dotenv = tmp_path / ".env"
+    dotenv.write_text("ARTIFACT_VERSION=v2\n", encoding="utf-8")  # SYNTHETIC TEST DATA
+    monkeypatch.setattr(artifacts_module, "settings", Settings(_env_file=str(dotenv)))  # type: ignore[call-arg]
+    artifacts = make_artifacts(tmp_path, versions=("v1", "v2"), pointer="v1")
+    with pytest.raises(ArtifactResolutionError) as caught:
+        resolve_active_artifact(artifacts)
+    assert str(caught.value) == (
+        "ARTIFACT_VERSION is no longer supported; the registry pointer (active_version.txt) chooses the version"
+    )
