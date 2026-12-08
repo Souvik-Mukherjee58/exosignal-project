@@ -25,7 +25,7 @@ primary_region = "iad"
   auto_stop_machines = "stop"
   auto_start_machines = true
   # 0 = no cost while idle, but the first request after idle waits for a cold start.
-  # Set to 1 while you are job-hunting so a recruiter's first click is fast.
+  # Set to 1 to avoid cold starts when low first-request latency matters.
   min_machines_running = 0
 
   [http_service.concurrency]

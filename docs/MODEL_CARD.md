@@ -11,7 +11,7 @@ Following the standardized model reporting framework (_Mitchell et al., FAT_ 201
 - **Model Type**: Regularized Logistic Regression with Balanced Class Weighting ($L_2$, $C=1.0$) over standardized, log-transformed astrophysical features.
 - **Explainability Engine**: Exact Linear SHAP attribution via native analytic formulation, with $\sum_{i=1}^{21} \phi_i + \text{Base} = \text{logit}$ to floating-point precision. The score is $100\,\sigma(\text{logit})$: a ranking score, not a calibrated probability.
 - **Maintainer**: Souvik Mukherjee (`Souvik-Mukherjee58`)
-- **License**: not yet in force (no `LICENSE` file; MIT is intended)
+- **License**: MIT (see `LICENSE`)
 
 ---
 
