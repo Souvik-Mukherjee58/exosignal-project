@@ -88,6 +88,13 @@ is missing, records no hash or a malformed one, or the model's bytes differ, the
 <12 characters>…, got <12 characters>…`. Rebuild and register the version with the pipeline, or redeploy the
 committed artifacts; never edit the recorded hash by hand to make it start.
 
+**The catalog must match its declared schema.** At startup the app checks `planets.parquet` against
+`backend/app/catalog_schema.py` (docs/adr/0011): every declared column present with its type, no undeclared
+column, `planet_name` filled and unique, and the duplicate columns (such as `priority_score` and
+`ml_priority_score`) equal. If not, it refuses to start with `Refusing to start: ...`, for example
+`Artifact <version> lacks required columns ['kempton_size_class']: rebuild it`. An older artifact is no longer
+served through fallbacks: rebuild it with the pipeline.
+
 **What Fly does when a release fails to start.** `fly.toml` sets one HTTP check, `GET /ready` (grace period 15 s,
 interval 30 s, timeout 5 s), and no `release_command` or `strategy`, so Fly uses its default rolling deploy.
 With `uvicorn --workers 2`, a refusal does not stop the container: the supervisor keeps restarting the workers
