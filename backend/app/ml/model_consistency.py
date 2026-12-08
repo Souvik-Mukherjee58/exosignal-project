@@ -84,7 +84,11 @@ def recorded_model_sha256(version_dir: Path) -> Optional[str]:
 
 
 def _reference_scores(catalog: pd.DataFrame) -> Tuple[Optional[pd.DataFrame], Optional[pd.Series]]:
-    """Planets and the served-model scores to compare with: in-sample scores, else the unlabelled planets' scores."""
+    """Planets and the served-model scores to compare with: in-sample scores, else the unlabelled planets' scores.
+
+    The served catalog always has in_sample_priority_score (required by app/catalog_schema.py, docs/adr/0011). The
+    fallback is for other callers: this is a function on any DataFrame, and its tests pass older shapes directly.
+    """
     rows = catalog
     if "eligible_for_transmission" in rows.columns:
         rows = rows[rows["eligible_for_transmission"] == True]  # noqa: E712 - pandas element-wise comparison

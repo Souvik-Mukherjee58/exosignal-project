@@ -3,16 +3,16 @@
 import logging
 from typing import List, Optional
 
-import pandas as pd
 from fastapi import APIRouter, HTTPException, Query, status
 
 from app.api.mappers import (
     _clean_val,
-    _first_number,
+    _float_or_none,
     _mass_is_estimated,
+    _observed,
     _row_to_planet_detail_response,
     _row_to_planet_response,
-    _true_flag,
+    rank_for_response,
 )
 from app.api.schemas import PlanetDetailResponse, PlanetResponse, RecommendationResponse
 from app.ml.explainability import SHAPExplainer
@@ -147,9 +147,9 @@ def get_recommendations(
 
     results = []
     for idx, p in enumerate(planets):
-        known_rank = _first_number(p, "unobserved_rank", "priority_rank")
-        rank = int(known_rank) if known_rank is not None else offset + idx + 1
-        score = _first_number(p, "priority_score", "ml_priority_score")
+        known_rank = rank_for_response(p)
+        rank = known_rank if known_rank is not None else offset + idx + 1
+        score = _float_or_none(p.get("priority_score"))
         if score is None:
             continue  # eligible planets always have one; never substitute another quantity
         tsm_val = _clean_val(p.get("tsm"))
@@ -175,7 +175,7 @@ def get_recommendations(
                 tsm_threshold=thresh_val,
                 kempton_size_class=_clean_val(p.get("kempton_size_class")),
                 tsm_ratio=ratio,
-                already_observed_jwst=_true_flag(p, "already_observed_jwst", "is_jwst_target"),
+                already_observed_jwst=bool(_observed(p)),
                 reasons=reasons,
                 planet_radius=_clean_val(p.get("planet_radius")),
                 planet_mass=_clean_val(p.get("planet_mass")),
@@ -185,8 +185,8 @@ def get_recommendations(
                 stellar_name=_clean_val(p.get("stellar_name")),
                 hz_status=_clean_val(p.get("hz_status")),
                 anomaly_score=_clean_val(p.get("anomaly_score")),
-                is_jwst_target=_true_flag(p, "already_observed_jwst", "is_jwst_target"),
-                mass_is_estimated=_mass_is_estimated(pd.Series(p)),
+                is_jwst_target=bool(_observed(p)),
+                mass_is_estimated=_mass_is_estimated(p),
             )
         )
     return results

@@ -18,28 +18,59 @@ import duckdb
 import numpy as np
 
 from app.artifacts import ActiveArtifact, resolve_active_artifact
+from app.catalog_schema import CATALOG_SCHEMA, conform_catalog
+from app.catalog_schema import REQUIRED_COLUMNS as _SCHEMA_REQUIRED
 from app.config import resolve_artifacts_dir
 from app.ml.pca_projection import project_catalog
 
 logger = logging.getLogger(__name__)
 
-# Every catalog query selects these; an artifact without them cannot be served.
-REQUIRED_COLUMNS = frozenset(
-    {
-        "planet_name",
-        "target_priority_score",
-        "ml_priority_score",
-        "ml_rank",
-        "rank_delta",
-        "planet_radius",
-        "planet_mass",
-        "orbital_period",
-        "equilibrium_temperature",
-        "distance",
-        "hz_status",
-        "anomaly_score",
-        "discovery_method",
-    }
+# Every column of the catalog schema is required (app/catalog_schema.py, docs/adr/0011).
+REQUIRED_COLUMNS = frozenset(_SCHEMA_REQUIRED)
+
+# The columns query_planets returns, every one present in every served catalog (the schema guarantees it). Both
+# names of a duplicate group are returned: callers read either; filters and sorting use the canonical name.
+_LISTING_COLUMNS = (
+    "planet_name",
+    "target_priority_score",
+    "ml_priority_score",
+    "ml_rank",
+    "rank_delta",
+    "planet_radius",
+    "planet_mass",
+    "orbital_period",
+    "equilibrium_temperature",
+    "distance",
+    "hz_status",
+    "anomaly_score",
+    "discovery_method",
+    "priority_score",
+    "priority_rank",
+    "heuristic_habitability_score",
+    "is_transiting",
+    "eligible_for_transmission",
+    "exclusion_reason",
+    "already_observed_jwst",
+    "is_jwst_target",
+    "tsm",
+    "tsm_threshold",
+    "kempton_size_class",
+    "percentile_rank",
+    "percentile_rank_string",
+    "oof_ml_rank",
+    "oof_priority_score",
+    "unobserved_rank",
+    "stellar_name",
+    "semi_major_axis",
+    "stellar_radius",
+    "stellar_mass",
+    "stellar_effective_temperature",
+    "stellar_metallicity",
+    "j_magnitude",
+    "k_magnitude",
+    "earth_similarity",
+    "mass_source",
+    "mass_is_estimated",
 )
 
 
@@ -116,19 +147,21 @@ class CatalogQueryEngine:
         # Optimize DuckDB execution threads
         self.conn.execute("PRAGMA threads=4;")
 
+        # Read once into Arrow (DuckDB's reader: an unreadable file stays a duckdb.Error, as before; its Arrow types
+        # are those pyarrow reads, measured), check against the declared schema (CatalogSchemaError stops startup),
+        # then build the table from the checked data: SQL only ever sees the schema's columns (docs/adr/0011).
         parquet_posix = self.parquet_path.as_posix()
-        # Create in-memory table directly from Parquet
-        self.conn.execute(f"CREATE TABLE planets AS SELECT * FROM read_parquet('{parquet_posix}');")
-
-        # The artifact's schema is fixed per version: read it once and fail fast if a required column is missing.
-        # Optional columns (absent from older artifacts) are looked up in self.columns by the queries.
-        self.columns = frozenset(row[0] for row in self.conn.execute("DESCRIBE planets").fetchall())
-        missing = sorted(REQUIRED_COLUMNS - self.columns)
-        if missing:
-            raise RuntimeError(f"Artifact {self.active_version} lacks required columns {missing}: rebuild it")
+        raw = self.conn.sql(f"SELECT * FROM read_parquet('{parquet_posix}')").to_arrow_table()
+        catalog = conform_catalog(raw, str(self.active_version))
+        self.conn.register("catalog_checked", catalog)
+        self.conn.execute("CREATE TABLE planets AS SELECT * FROM catalog_checked;")
+        self.conn.unregister("catalog_checked")
+        self.columns = frozenset(CATALOG_SCHEMA.names)
 
         # Secondary indexes for the common filters
-        self.conn.execute("CREATE INDEX IF NOT EXISTS idx_ml_priority ON planets(ml_priority_score);")
+        # On priority_score, the canonical name of the ml_priority_score group, which the filters use; the index keeps
+        # its name.
+        self.conn.execute("CREATE INDEX IF NOT EXISTS idx_ml_priority ON planets(priority_score);")
         self.conn.execute("CREATE INDEX IF NOT EXISTS idx_heuristic_priority ON planets(target_priority_score);")
         self.conn.execute("CREATE INDEX IF NOT EXISTS idx_hz_status ON planets(hz_status);")
 
@@ -229,22 +262,18 @@ class CatalogQueryEngine:
         Uses parameterized SQL to guarantee SQL-injection safety.
         """
         cursor = self.get_cursor()
-        table_cols = self.columns
 
+        # Filters and sorting use the canonical name of each duplicate group (app/catalog_schema.py): the duplicates
+        # hold the same values, checked when the catalog loaded, so the rows and their order are those of either name.
         if sort_by == "heuristic":
             sort_order = "target_priority_score DESC"
-            filter_col = (
-                "heuristic_habitability_score"
-                if "heuristic_habitability_score" in table_cols
-                else "target_priority_score"
-            )
+            filter_col = "target_priority_score"
         elif sort_by == "ml":
-            sort_order = "ml_rank ASC NULLS LAST"  # ineligible planets have a score but no rank
-            filter_col = "ml_priority_score"
+            sort_order = "priority_rank ASC NULLS LAST"  # ineligible planets have a score but no rank
+            filter_col = "priority_score"
         elif sort_by == "priority":
-            filter_col = "priority_score" if "priority_score" in table_cols else "ml_priority_score"
-            # Older artifacts lack the rank or even the score: sort by what the filter uses.
-            sort_order = "priority_rank ASC NULLS LAST" if "priority_rank" in table_cols else f"{filter_col} DESC"
+            filter_col = "priority_score"
+            sort_order = "priority_rank ASC NULLS LAST"
         else:
             sort_order = "target_priority_score DESC"
             filter_col = "target_priority_score"
@@ -254,46 +283,31 @@ class CatalogQueryEngine:
         if sort_by == "heuristic" or min_priority > 0.0 or max_priority < 100.0:
             where_clauses += [f"{filter_col} >= ?", f"{filter_col} <= ?"]
             params += [float(min_priority), float(max_priority)]
-            if sort_by in ("priority", "ml") and "eligible_for_transmission" in table_cols:
+            if sort_by in ("priority", "ml"):
                 # A model score of an ineligible planet means nothing, so no score range can select it.
                 where_clauses.append("eligible_for_transmission = true")
 
         if eligible_only:
-            if "eligible_for_transmission" in table_cols:
-                where_clauses.append("eligible_for_transmission = true")
-            elif "is_transiting" in table_cols:
-                where_clauses.append("is_transiting = true")
+            where_clauses.append("eligible_for_transmission = true")
 
-        if exclude_observed and ("already_observed_jwst" in table_cols or "is_jwst_target" in table_cols):
-            obs_col = "already_observed_jwst" if "already_observed_jwst" in table_cols else "is_jwst_target"
-            where_clauses.append(f"({obs_col} IS NULL OR {obs_col} = false)")
+        if exclude_observed:
+            where_clauses.append("(already_observed_jwst IS NULL OR already_observed_jwst = false)")
 
         if size_class and size_class.strip():
             sc = size_class.strip().lower()
-            if "kempton_size_class" in table_cols:
-                if "terrestrial" in sc or "rocky" in sc:
-                    where_clauses.append("lower(kempton_size_class) = 'terrestrial'")
-                elif "small" in sc:
-                    where_clauses.append("lower(kempton_size_class) = 'small sub-neptune'")
-                elif "large" in sc:
-                    where_clauses.append("lower(kempton_size_class) = 'large sub-neptune'")
-                elif "giant" in sc or "jovian" in sc:
-                    where_clauses.append(  # parenthesised: a bare OR would bypass every other filter
-                        "(lower(kempton_size_class) LIKE '%giant%' OR lower(kempton_size_class) LIKE '%jovian%')"
-                    )
-                else:
-                    where_clauses.append("contains(lower(kempton_size_class), ?)")
-                    params.append(sc)
+            if "terrestrial" in sc or "rocky" in sc:
+                where_clauses.append("lower(kempton_size_class) = 'terrestrial'")
+            elif "small" in sc:
+                where_clauses.append("lower(kempton_size_class) = 'small sub-neptune'")
+            elif "large" in sc:
+                where_clauses.append("lower(kempton_size_class) = 'large sub-neptune'")
+            elif "giant" in sc or "jovian" in sc:
+                where_clauses.append(  # parenthesised: a bare OR would bypass every other filter
+                    "(lower(kempton_size_class) LIKE '%giant%' OR lower(kempton_size_class) LIKE '%jovian%')"
+                )
             else:
-                # Radius thresholds fallback
-                if "terrestrial" in sc or "rocky" in sc:
-                    where_clauses.append("planet_radius < 1.5")
-                elif "small" in sc:
-                    where_clauses.append("planet_radius >= 1.5 AND planet_radius < 2.75")
-                elif "large" in sc:
-                    where_clauses.append("planet_radius >= 2.75 AND planet_radius < 4.0")
-                elif "giant" in sc or "jovian" in sc:
-                    where_clauses.append("planet_radius >= 4.0")
+                where_clauses.append("contains(lower(kempton_size_class), ?)")
+                params.append(sc)
 
         if q and q.strip():
             # contains() is a literal match: '%' and '_' in user input are not wildcards. A variant that is
@@ -318,55 +332,10 @@ class CatalogQueryEngine:
         where_sql = " AND ".join(where_clauses) or "true"
         params.extend([int(limit), int(offset)])
 
-        extra_selects = []
-        for c in [
-            "priority_score",
-            "priority_rank",
-            "heuristic_habitability_score",
-            "is_transiting",
-            "eligible_for_transmission",
-            "exclusion_reason",
-            "already_observed_jwst",
-            "is_jwst_target",
-            "tsm",
-            "tsm_threshold",
-            "kempton_size_class",
-            "percentile_rank",
-            "percentile_rank_string",
-            "oof_ml_rank",
-            "oof_priority_score",
-            "unobserved_rank",
-            "stellar_name",
-            "semi_major_axis",
-            "stellar_radius",
-            "stellar_mass",
-            "stellar_effective_temperature",
-            "stellar_metallicity",
-            "j_magnitude",
-            "k_magnitude",
-            "earth_similarity",
-            "mass_source",
-            "mass_is_estimated",
-        ]:
-            if c in table_cols:
-                extra_selects.append(c)
-        extra_sql = (",\n                " + ",\n                ".join(extra_selects)) if extra_selects else ""
-
+        select_sql = ",\n                ".join(_LISTING_COLUMNS)
         sql = f"""
             SELECT
-                planet_name,
-                target_priority_score,
-                ml_priority_score,
-                ml_rank,
-                rank_delta,
-                planet_radius,
-                planet_mass,
-                orbital_period,
-                equilibrium_temperature,
-                distance,
-                hz_status,
-                anomaly_score,
-                discovery_method{extra_sql}
+                {select_sql}
             FROM planets
             WHERE {where_sql}
             ORDER BY {sort_order}, planet_name ASC
@@ -414,18 +383,12 @@ class CatalogQueryEngine:
     def get_known_jwst_targets(self) -> List[Dict[str, Any]]:
         """Planets labelled as JWST targets in the artifact (unverified labels), by out-of-fold rank."""
         cursor = self.get_cursor()
-        table_cols = self.columns
-
-        obs_col = "already_observed_jwst" if "already_observed_jwst" in table_cols else "is_jwst_target"
-        order_col = (
-            "oof_ml_rank ASC NULLS LAST, priority_score DESC" if "oof_ml_rank" in table_cols else "priority_score DESC"
-        )
-
-        sql = f"""
+        # priority_rank is the canonical name of the oof_ml_rank group (equal values, checked at load).
+        sql = """
             SELECT *
             FROM planets
-            WHERE ({obs_col} = true)
-            ORDER BY {order_col}, planet_name ASC
+            WHERE (already_observed_jwst = true)
+            ORDER BY priority_rank ASC NULLS LAST, priority_score DESC, planet_name ASC
         """
         df = cursor.execute(sql).df()
         return df.to_dict(orient="records")
@@ -537,10 +500,10 @@ class CatalogQueryEngine:
         latencies_ms = []
 
         query_templates: List[Tuple[str, List[Any]]] = [
-            ("SELECT * FROM planets WHERE ml_priority_score >= 80 LIMIT 20", []),
+            ("SELECT * FROM planets WHERE priority_score >= 80 LIMIT 20", []),
             ("SELECT * FROM planets WHERE lower(planet_name) LIKE '%toi%' LIMIT 20", []),
-            ("SELECT * FROM planets WHERE hz_status = 'Inside HZ' ORDER BY ml_priority_score DESC LIMIT 20", []),
-            ("SELECT avg(ml_priority_score), stddev(ml_priority_score) FROM planets GROUP BY hz_status", []),
+            ("SELECT * FROM planets WHERE hz_status = 'Inside HZ' ORDER BY priority_score DESC LIMIT 20", []),
+            ("SELECT avg(priority_score), stddev(priority_score) FROM planets GROUP BY hz_status", []),
             ("SELECT * FROM planets WHERE planet_radius BETWEEN 0.8 AND 1.8 LIMIT 50", []),
         ]
 

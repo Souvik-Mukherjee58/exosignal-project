@@ -16,6 +16,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.api import v1
 from app.artifacts import ArtifactResolutionError, resolve_active_artifact, verify_required_pickles
+from app.catalog_schema import CatalogSchemaError
 from app.config import APP_VERSION, resolve_artifacts_dir, settings
 from app.integrity import ArtifactIntegrityError
 from app.ml.model_consistency import ExplanationsUnavailable
@@ -64,6 +65,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     try:
         engine = CatalogQueryEngine.get_instance(artifact=artifact)
         logger.info(f"DuckDB query engine initialized with artifact: {engine.active_version}")
+    except CatalogSchemaError as exc:
+        # A catalog that does not match its declared schema is never served (docs/adr/0011).
+        logger.error("Refusing to start: %s (artifacts directory: %s)", exc, artifacts_dir)
+        raise
     except Exception:
         logger.exception("Failed to initialize DuckDB query engine on startup (/ready will report 503)")
 

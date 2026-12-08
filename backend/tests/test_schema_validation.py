@@ -1,8 +1,8 @@
 """The artifact's schema is checked once, when the engine starts (audit finding F-09).
 
 Each artifact version has a fixed schema, so the engine reads its columns at startup, refuses an artifact
-without the columns every query needs, and the queries no longer run DESCRIBE on every request. Optional
-columns (absent from older artifacts) keep their fallbacks.
+without the columns every query needs, and the queries no longer run DESCRIBE on every request. Every column of
+the catalog schema is required (docs/adr/0011): an older artifact without one is refused, not served by fallbacks.
 """
 
 from pathlib import Path
@@ -11,6 +11,7 @@ from typing import Any, List
 import duckdb
 import pytest
 
+from app.catalog_schema import CatalogSchemaError
 from app.services.query_engine import REQUIRED_COLUMNS, CatalogQueryEngine
 
 SERVED = Path(CatalogQueryEngine.get_instance().parquet_path)
@@ -52,16 +53,19 @@ def test_a_corrupt_artifact_fails_at_startup(tmp_path: Path) -> None:
         CatalogQueryEngine(artifacts_dir=str(tmp_path / "artifacts"))
 
 
-def test_an_older_artifact_without_optional_columns_is_still_served(tmp_path: Path) -> None:
-    optional = "priority_rank, priority_score, eligible_for_transmission, kempton_size_class, oof_ml_rank"
-    engine = CatalogQueryEngine(artifacts_dir=str(_artifact(tmp_path, f"* EXCLUDE ({optional})")))
-    try:
-        assert "priority_rank" not in engine.columns
-        rows = engine.query_planets(limit=5, sort_by="priority", min_priority=10.0)
-        assert rows and all(r["ml_priority_score"] >= 10.0 for r in rows)  # filters on ml_priority_score instead
-        assert engine.query_planets(limit=3, size_class="giant") is not None
-    finally:
-        engine.close()
+def test_an_older_artifact_without_newer_columns_is_refused_naming_them(tmp_path: Path) -> None:
+    # Was: served through fallbacks (ml_priority_score for priority_score, is_transiting for eligibility, radius
+    # thresholds for the size class). Every column is now required (docs/adr/0011): refused, each one named.
+    older = "priority_rank, priority_score, eligible_for_transmission, kempton_size_class, oof_ml_rank"
+    with pytest.raises(RuntimeError) as caught:
+        CatalogQueryEngine(artifacts_dir=str(_artifact(tmp_path, f"* EXCLUDE ({older})")))
+    message = str(caught.value)
+    assert message == (
+        "Artifact v_test lacks required columns ['eligible_for_transmission', 'kempton_size_class', 'oof_ml_rank', "
+        "'priority_rank', 'priority_score']: rebuild it"
+    )
+    assert isinstance(caught.value, CatalogSchemaError)  # the schema error, which stops startup
+    assert str(tmp_path) not in message  # the message can reach a log or a response: no filesystem path
 
 
 class _Recorder:
