@@ -81,6 +81,13 @@ a version that is not a plain directory name, names a missing directory, or the 
 or `ltr_model.joblib`, the app refuses to start and logs `Refusing to start: <reason> (artifacts directory: ...)`
 at error level. Setting `ARTIFACT_VERSION` also refuses to start; the variable is no longer supported.
 
+**The model must match its recorded SHA-256.** At startup the app hashes `ltr_model.joblib` and compares it with
+`artifacts.model.sha256` in the version's `registry_entry.json` before loading it (docs/adr/0010). If that file
+is missing, records no hash or a malformed one, or the model's bytes differ, the app refuses to start with
+`Refusing to start: ...` as above, for example `ltr_model.joblib failed its integrity check: expected SHA-256
+<12 characters>…, got <12 characters>…`. Rebuild and register the version with the pipeline, or redeploy the
+committed artifacts; never edit the recorded hash by hand to make it start.
+
 **What Fly does when a release fails to start.** `fly.toml` sets one HTTP check, `GET /ready` (grace period 15 s,
 interval 30 s, timeout 5 s), and no `release_command` or `strategy`, so Fly uses its default rolling deploy.
 With `uvicorn --workers 2`, a refusal does not stop the container: the supervisor keeps restarting the workers
