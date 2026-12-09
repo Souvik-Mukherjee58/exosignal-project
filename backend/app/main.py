@@ -17,6 +17,7 @@ from app.artifacts import ArtifactResolutionError, resolve_active_artifact, veri
 from app.catalog_schema import CatalogSchemaError
 from app.config import APP_VERSION, resolve_artifacts_dir, settings
 from app.integrity import ArtifactIntegrityError
+from app.log_context import configure_logging
 from app.ml.model_consistency import ExplanationsUnavailable
 from app.observability import (
     UNEXPECTED_ERROR_MESSAGE,
@@ -24,26 +25,15 @@ from app.observability import (
     RateLimitingMiddleware,
     RequestTracingMiddleware,
     build_error_response,
-    configure_logging,
     request_id_ctx,
 )
-from app.probes import (  # moved to app.probes; re-exported here, callers unchanged
-    _env as _env,
-)
 from app.probes import (
-    _readiness as _readiness,
-)
-from app.probes import (
-    health as health,
-)
-from app.probes import (
-    metrics as metrics,
-)
-from app.probes import (
-    ready as ready,
-)
-from app.probes import (
-    root as root,
+    _env,
+    _readiness,
+    health,
+    metrics,
+    ready,
+    root,
 )
 from app.services.query_engine import CatalogQueryEngine
 

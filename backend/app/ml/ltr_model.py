@@ -28,19 +28,11 @@ from sklearn.linear_model import LogisticRegression
 
 from app.integrity import load_verified
 from app.ml.ground_truth import generate_ground_truth_labels
-from app.ml.ranker_features import FEATURE_NAMES_VARIANT_A as FEATURE_NAMES_VARIANT_A
-from app.ml.ranker_features import FEATURE_NAMES_VARIANT_B as FEATURE_NAMES_VARIANT_B
-
-# Moved to app.ml.ranker_features; re-exported here so callers are unchanged.
-from app.ml.ranker_features import LTR_FEATURE_NAMES as LTR_FEATURE_NAMES
-from app.ml.ranker_features import PROXY_LEAKAGE_FEATURES as PROXY_LEAKAGE_FEATURES
-from app.ml.ranker_features import RAW_INPUT_COLUMNS as RAW_INPUT_COLUMNS
-from app.ml.ranker_features import RankerFeatureExtractor as RankerFeatureExtractor
+from app.ml.ranker_features import (
+    RankerFeatureExtractor,
+)
 from app.ml.ranker_scoring import RankerScoring
-from app.ml.ranker_validation import compute_out_of_fold_predictions as compute_out_of_fold_predictions
-
-# Moved to app.ml.ranker_validation; re-exported here so callers are unchanged.
-from app.ml.ranker_validation import compute_reliability_calibration as compute_reliability_calibration
+from app.ml.ranker_validation import out_of_fold_predictions
 
 
 class PriorityRanker(RankerScoring):
@@ -273,6 +265,18 @@ class PriorityRanker(RankerScoring):
         instance.feature_importances = bundle["feature_importances"]
         instance.is_fitted = True
         return instance
+
+
+def compute_out_of_fold_predictions(
+    df: pd.DataFrame, feature_variant: str = "A", n_splits: int = 5, random_state: int = 42
+) -> Dict[str, float]:
+    """Host-grouped out-of-fold probabilities (planet_name -> [0, 1]) of a logistic PriorityRanker per fold."""
+    return out_of_fold_predictions(
+        df,
+        lambda: PriorityRanker(model_type="logistic", feature_variant=feature_variant, random_state=random_state),
+        n_splits=n_splits,
+        random_state=random_state,
+    )
 
 
 # Kept so artifacts pickled under the old names still load; remove after the next artifact rebuild.

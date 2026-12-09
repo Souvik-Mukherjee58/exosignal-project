@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 from app.artifacts import ActiveArtifact
 from app.config import Settings
 from app.main import app
-from app.ml import explainability
+from app.ml import explainability, explanation_text
 from app.services.data_ingestion import DataIngestion
 from app.services.query_engine import CatalogQueryEngine
 
@@ -141,7 +141,7 @@ def test_a_reason_template_that_cannot_read_its_value_uses_the_generic_sentence(
     def bad_template(value: str) -> str:
         raise ValueError("unexpected format")
 
-    monkeypatch.setitem(explainability.PLAIN_ENGLISH_TEMPLATES, "distance", bad_template)
+    monkeypatch.setitem(explanation_text.PLAIN_ENGLISH_TEMPLATES, "distance", bad_template)
     text = explainability.format_plain_english_reason("distance", "Distance", "12 pc")
     assert text == "Distance (12 pc) is a primary positive driver for spectroscopic follow-up"
 

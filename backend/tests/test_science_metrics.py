@@ -10,7 +10,7 @@ Covers:
 import numpy as np
 import pandas as pd
 
-from app.ml.ground_truth import (
+from app.ml.transmission_metrics import (
     calculate_tsm,
     calculate_tsm_vectorized,
     estimate_planet_mass,

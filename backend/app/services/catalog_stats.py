@@ -4,11 +4,8 @@ from typing import TYPE_CHECKING, Any, Dict
 
 import duckdb
 
-from app.services.catalog_sql import (  # moved to app.services.catalog_sql; re-exported here, callers unchanged
-    _LISTING_COLUMNS as _LISTING_COLUMNS,
-)
 from app.services.catalog_sql import (
-    _fetch_one as _fetch_one,
+    _fetch_one,
 )
 
 

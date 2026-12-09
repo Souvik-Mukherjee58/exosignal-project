@@ -16,7 +16,7 @@ import pytest
 
 from app.ml import explainability
 from app.ml.explainability import SHAPExplainer, _feature_key
-from app.ml.ltr_model import RAW_INPUT_COLUMNS
+from app.ml.ranker_features import RAW_INPUT_COLUMNS
 from app.services.query_engine import CatalogQueryEngine
 
 

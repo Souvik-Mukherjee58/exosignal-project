@@ -11,8 +11,8 @@ from unittest.mock import patch
 import pytest
 from fastapi.testclient import TestClient
 
+from app.log_context import JSONFormatter
 from app.main import app
-from app.observability import JSONFormatter
 
 
 @pytest.fixture(scope="module")

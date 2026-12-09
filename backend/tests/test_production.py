@@ -252,7 +252,7 @@ class TestStructuredLogging:
 
     def test_json_formatter_produces_valid_json(self):
         """JSONFormatter output must be parseable JSON."""
-        from app.observability import JSONFormatter
+        from app.log_context import JSONFormatter
 
         formatter = JSONFormatter()
         record = logging.LogRecord(
@@ -273,7 +273,7 @@ class TestStructuredLogging:
 
     def test_json_formatter_includes_extra_fields(self):
         """Extra fields (request_id, method, etc.) must appear in JSON output."""
-        from app.observability import JSONFormatter
+        from app.log_context import JSONFormatter
 
         formatter = JSONFormatter()
         record = logging.LogRecord(
@@ -298,7 +298,7 @@ class TestStructuredLogging:
 
     def test_configure_logging_sets_level(self):
         """configure_logging must set the root logger to the specified level."""
-        from app.observability import configure_logging
+        from app.log_context import configure_logging
 
         configure_logging(level="DEBUG", json_output=False)
         root = logging.getLogger()
@@ -309,7 +309,7 @@ class TestStructuredLogging:
 
     def test_configure_logging_json_mode(self):
         """JSON mode must attach JSONFormatter to root handler."""
-        from app.observability import JSONFormatter, configure_logging
+        from app.log_context import JSONFormatter, configure_logging
 
         configure_logging(level="INFO", json_output=True)
         root = logging.getLogger()

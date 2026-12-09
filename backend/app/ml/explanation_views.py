@@ -4,14 +4,8 @@ from typing import TYPE_CHECKING, Any, Dict, List
 
 import pandas as pd
 
-from app.ml.explanation_text import (  # moved to app.ml.explanation_text; re-exported here, callers unchanged
-    FEATURE_METADATA as FEATURE_METADATA,
-)
 from app.ml.explanation_text import (
-    PLAIN_ENGLISH_TEMPLATES as PLAIN_ENGLISH_TEMPLATES,
-)
-from app.ml.explanation_text import (
-    format_plain_english_reason as format_plain_english_reason,
+    FEATURE_METADATA,
 )
 
 

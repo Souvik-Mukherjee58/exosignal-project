@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 from sklearn.preprocessing import StandardScaler
 
-from app.ml.ground_truth import estimate_planet_mass
+from app.ml.transmission_metrics import estimate_planet_mass
 
 # Core physical and derived interaction features used by the ranker
 LTR_FEATURE_NAMES: List[str] = [

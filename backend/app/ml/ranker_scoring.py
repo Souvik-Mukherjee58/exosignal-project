@@ -1,25 +1,15 @@
 """Catalog scoring, linear SHAP, evaluation and saving for PriorityRanker (moved from app.ml.ltr_model)."""
 
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Dict, Optional, Tuple
+from typing import TYPE_CHECKING, Any, Dict, Optional, Tuple, cast
 
 import joblib
 import numpy as np
 import pandas as pd
 
-from app.ml.ground_truth import generate_ground_truth_labels, get_kempton_size_class_and_threshold
-from app.ml.ranker_features import FEATURE_NAMES_VARIANT_A as FEATURE_NAMES_VARIANT_A
-from app.ml.ranker_features import FEATURE_NAMES_VARIANT_B as FEATURE_NAMES_VARIANT_B
-
-# Moved to app.ml.ranker_features; re-exported here so callers are unchanged.
-from app.ml.ranker_features import LTR_FEATURE_NAMES as LTR_FEATURE_NAMES
-from app.ml.ranker_features import PROXY_LEAKAGE_FEATURES as PROXY_LEAKAGE_FEATURES
-from app.ml.ranker_features import RAW_INPUT_COLUMNS as RAW_INPUT_COLUMNS
-from app.ml.ranker_features import RankerFeatureExtractor as RankerFeatureExtractor
-from app.ml.ranker_validation import compute_out_of_fold_predictions as compute_out_of_fold_predictions
-
-# Moved to app.ml.ranker_validation; re-exported here so callers are unchanged.
-from app.ml.ranker_validation import compute_reliability_calibration as compute_reliability_calibration
+from app.ml.ground_truth import generate_ground_truth_labels
+from app.ml.ranker_validation import out_of_fold_predictions
+from app.ml.transmission_metrics import get_kempton_size_class_and_threshold
 
 
 class RankerScoring:
@@ -64,8 +54,13 @@ class RankerScoring:
         # If oof_predictions not passed, compute if eligible planets exist
         if oof_predictions is None:
             if eligible_mask.any():
-                oof_predictions = compute_out_of_fold_predictions(
-                    df[eligible_mask], feature_variant=self.feature_variant, random_state=self.random_state
+                ranker_class = cast(Any, type(self))  # PriorityRanker: this class is its scoring half
+                oof_predictions = out_of_fold_predictions(
+                    df[eligible_mask],
+                    lambda: ranker_class(
+                        model_type="logistic", feature_variant=self.feature_variant, random_state=self.random_state
+                    ),
+                    random_state=self.random_state,
                 )
             else:
                 oof_predictions = {}
@@ -198,7 +193,13 @@ class RankerScoring:
         y_binary = test_df["ground_truth_binary"].to_numpy()
         y_graded = test_df.get("ground_truth_graded", test_df["ground_truth_binary"]).to_numpy()
 
-        from app.ml.evaluation import mean_average_precision, ndcg_at_k, pr_auc_score, precision_at_k, recall_at_k
+        from app.ml.evaluation.metrics import (
+            mean_average_precision,
+            ndcg_at_k,
+            pr_auc_score,
+            precision_at_k,
+            recall_at_k,
+        )
 
         return {
             "precision@5": round(precision_at_k(y_binary, scores, k=5), 4),

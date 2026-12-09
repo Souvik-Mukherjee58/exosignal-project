@@ -1,6 +1,6 @@
 """Reliability calibration bins and host-grouped out-of-fold predictions for the ranker (moved from app.ml.ltr_model)."""
 
-from typing import Any, Dict
+from typing import Any, Callable, Dict
 
 import numpy as np
 import pandas as pd
@@ -48,13 +48,15 @@ def compute_reliability_calibration(y_true: np.ndarray, y_score: np.ndarray, n_b
     }
 
 
-def compute_out_of_fold_predictions(
-    df: pd.DataFrame, feature_variant: str = "A", n_splits: int = 5, random_state: int = 42
+def out_of_fold_predictions(
+    df: pd.DataFrame, make_ranker: Callable[[], Any], n_splits: int = 5, random_state: int = 42
 ) -> Dict[str, float]:
     """
     Perform StratifiedGroupKFold cross-validation over transmission-eligible planets grouped by hostname.
     Returns mapping of planet_name -> out_of_fold_probability (in [0.0, 1.0]).
     Ensures no planet (and no host star system) is ever scored by a model trained on it.
+    make_ranker builds one unfitted ranker per fold (app.ml.ltr_model passes PriorityRanker, so this module does
+    not import it: no import cycle).
     """
     df_eval = df.copy()
     if "ground_truth_binary" not in df_eval.columns:
@@ -68,8 +70,6 @@ def compute_out_of_fold_predictions(
             df_eval["hostname"] = df_eval["planet_name"].astype(str).str.replace(r"\s+[a-z]$", "", regex=True)
 
     groups = df_eval["hostname"].to_numpy()
-    from app.ml.ltr_model import PriorityRanker  # imported here: ltr_model imports this module at its top
-
     sgkf = StratifiedGroupKFold(n_splits=n_splits, shuffle=True, random_state=random_state)
 
     oof_preds = np.zeros(len(df_eval), dtype=float)
@@ -78,7 +78,7 @@ def compute_out_of_fold_predictions(
         train_df = df_eval.iloc[train_idx].copy().reset_index(drop=True)
         val_df = df_eval.iloc[val_idx].copy().reset_index(drop=True)
 
-        fold_model = PriorityRanker(model_type="logistic", feature_variant=feature_variant, random_state=random_state)
+        fold_model = make_ranker()
         fold_model.fit(train_df)
         oof_preds[val_idx] = fold_model.predict_raw_scores(val_df)
 

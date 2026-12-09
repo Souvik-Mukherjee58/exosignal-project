@@ -7,13 +7,8 @@ import pandas as pd
 import pytest
 
 from app.config import settings
-from app.ml.ground_truth import (
-    calculate_esm,
-    calculate_tsm,
-    generate_ground_truth_labels,
-    get_kempton_size_class_and_threshold,
-    get_verified_jwst_targets,
-)
+from app.ml.ground_truth import generate_ground_truth_labels, get_verified_jwst_targets
+from app.ml.transmission_metrics import calculate_esm, calculate_tsm, get_kempton_size_class_and_threshold
 from app.scoring.priority_scorer import TargetPriorityScorer
 from app.services.feature_engineering import FeatureEngineering
 

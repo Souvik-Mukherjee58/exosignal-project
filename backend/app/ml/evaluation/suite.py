@@ -23,7 +23,7 @@ from app.ml.evaluation.metrics import evaluate_fold_metrics
 from app.ml.evaluation.report import write_benchmark_report
 from app.ml.evaluation.stats import compute_bootstrap_ci, compute_paired_comparison_vs_tsm
 from app.ml.ground_truth import generate_ground_truth_labels
-from app.ml.ltr_model import compute_reliability_calibration
+from app.ml.ranker_validation import compute_reliability_calibration
 
 
 class RankingBenchmarkSuite(HoldoutRuns):

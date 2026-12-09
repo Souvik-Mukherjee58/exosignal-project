@@ -17,18 +17,14 @@ import numpy as np
 import pandas as pd
 
 from app.artifacts import ActiveArtifact
-from app.ml.explanation_text import (  # moved to app.ml.explanation_text; re-exported here, callers unchanged
-    FEATURE_METADATA as FEATURE_METADATA,
-)
 from app.ml.explanation_text import (
-    PLAIN_ENGLISH_TEMPLATES as PLAIN_ENGLISH_TEMPLATES,
-)
-from app.ml.explanation_text import (
-    format_plain_english_reason as format_plain_english_reason,
+    FEATURE_METADATA,
+    format_plain_english_reason,
 )
 from app.ml.explanation_views import ExplanationViews
-from app.ml.ltr_model import RAW_INPUT_COLUMNS, PriorityRanker
+from app.ml.ltr_model import PriorityRanker
 from app.ml.model_consistency import ExplanationsUnavailable, ModelConsistencyReport, check_model_matches_catalog
+from app.ml.ranker_features import RAW_INPUT_COLUMNS
 
 logger = logging.getLogger(__name__)
 

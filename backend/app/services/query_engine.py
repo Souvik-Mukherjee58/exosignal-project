@@ -23,11 +23,8 @@ from app.catalog_schema import REQUIRED_COLUMNS as _SCHEMA_REQUIRED
 from app.config import resolve_artifacts_dir
 from app.ml.pca_projection import project_catalog
 from app.services.catalog_queries import CatalogQueries
-from app.services.catalog_sql import (  # moved to app.services.catalog_sql; re-exported here, callers unchanged
-    _LISTING_COLUMNS as _LISTING_COLUMNS,
-)
 from app.services.catalog_sql import (
-    _fetch_one as _fetch_one,
+    _fetch_one,
 )
 from app.services.catalog_stats import CatalogStats
 
