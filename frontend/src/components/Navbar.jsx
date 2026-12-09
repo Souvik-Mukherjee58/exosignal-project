@@ -1,12 +1,17 @@
-import React, { useState } from 'react';
+import React, { Suspense, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useFavorites } from '../context/FavoritesContext';
-import QuickSearchModal from './QuickSearchModal';
+import ErrorBoundary from './ErrorBoundary';
+import SearchLoadError from './quick-search/SearchLoadError';
+import { lazyWithRetry } from '../utils/lazyWithRetry';
 import { NAV_ITEMS } from './navbar/navItems';
 import StatusChip from './navbar/StatusChip';
 import { useQuickSearchShortcuts } from './navbar/useQuickSearchShortcuts';
 import { useSystemStatus } from './navbar/useSystemStatus';
 import MobileDrawer from './navbar/MobileDrawer';
+
+// Downloaded the first time search is opened: its own chunk, so the index chunk stays smaller.
+const QuickSearchModal = lazyWithRetry(() => import('./QuickSearchModal'));
 
 const Navbar = () => {
   const location = useLocation();
@@ -204,8 +209,20 @@ const Navbar = () => {
         />
       )}
 
-      {/* Quick Search Modal */}
-      <QuickSearchModal isOpen={quickSearchOpen} onClose={() => setQuickSearchOpen(false)} />
+      {/* Quick Search Modal: mounted only while open */}
+      {quickSearchOpen && (
+        <ErrorBoundary
+          label="Quick search"
+          onRetry={QuickSearchModal.retry}
+          fallback={(props) => (
+            <SearchLoadError {...props} onClose={() => setQuickSearchOpen(false)} />
+          )}
+        >
+          <Suspense fallback={null}>
+            <QuickSearchModal isOpen onClose={() => setQuickSearchOpen(false)} />
+          </Suspense>
+        </ErrorBoundary>
+      )}
     </header>
   );
 };

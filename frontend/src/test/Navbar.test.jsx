@@ -38,6 +38,8 @@ const openMenu = () =>
 const drawer = () =>
   within(screen.getByRole('link', { name: /^★ Watchlist \(\d+\)/ }).parentElement);
 const stand = () => screen.queryByText(/Quick search is open/);
+// The modal's code is a lazy chunk: the first open renders it asynchronously.
+const opened = () => screen.findByText(/Quick search is open/);
 
 beforeEach(() => {
   healthApi.check.mockReset();
@@ -209,34 +211,34 @@ describe('Navbar: the mobile menu', () => {
 });
 
 describe('Navbar: quick search', () => {
-  it('opens from the search button of the mobile bar and closes again', () => {
+  it('opens from the search button of the mobile bar and closes again', async () => {
     renderAt('/');
     expect(stand()).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Quick Search Targets' }));
-    expect(stand()).toBeInTheDocument();
+    expect(await opened()).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'close the stand-in' }));
     expect(stand()).toBeNull();
   });
 
-  it('opens from the desktop search button', () => {
+  it('opens from the desktop search button', async () => {
     renderAt('/');
     fireEvent.click(screen.getByRole('button', { name: /^Search Ctrl\+K/ }));
-    expect(stand()).toBeInTheDocument();
+    expect(await opened()).toBeInTheDocument();
   });
 
-  it('opens with Ctrl+K and with Cmd+K', () => {
+  it('opens with Ctrl+K and with Cmd+K', async () => {
     renderAt('/');
     fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
-    expect(stand()).toBeInTheDocument();
+    expect(await opened()).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'close the stand-in' }));
     fireEvent.keyDown(window, { key: 'K', metaKey: true });
-    expect(stand()).toBeInTheDocument();
+    expect(await opened()).toBeInTheDocument();
   });
 
-  it('opens with the slash key', () => {
+  it('opens with the slash key', async () => {
     renderAt('/');
     fireEvent.keyDown(window, { key: '/' });
-    expect(stand()).toBeInTheDocument();
+    expect(await opened()).toBeInTheDocument();
   });
 
   it('ignores other keys', () => {

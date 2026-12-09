@@ -1,6 +1,12 @@
-import React from 'react';
+import React, { Suspense } from 'react';
 import { Link } from 'react-router-dom';
-import PlanetOrbitCanvas from '../../components/PlanetOrbitCanvas';
+import ErrorBoundary from '../../components/ErrorBoundary';
+import { lazyWithRetry } from '../../utils/lazyWithRetry';
+import { OrbitError, OrbitPlaceholder } from './OrbitFallbacks';
+
+// Not needed for the first paint: its own chunk, so the index chunk stays smaller.
+const PlanetOrbitCanvas = lazyWithRetry(() => import('../../components/PlanetOrbitCanvas'));
+const ORBIT_SIZE = 320;
 
 /** Heading, summary and the main links. */
 const HeroSection = ({ stats }) => (
@@ -51,12 +57,20 @@ const HeroSection = ({ stats }) => (
 
       <div className="lg:col-span-5 flex justify-center">
         <div className="divided-compartment p-5 w-full max-w-md bg-space-inset border-exosignal-cyan/30">
-          <PlanetOrbitCanvas
-            initialPlanet="trappist1e"
-            size={320}
-            showControls={true}
-            interactive={true}
-          />
+          <ErrorBoundary
+            label="Orbit animation"
+            onRetry={PlanetOrbitCanvas.retry}
+            fallback={(props) => <OrbitError {...props} size={ORBIT_SIZE} />}
+          >
+            <Suspense fallback={<OrbitPlaceholder size={ORBIT_SIZE} />}>
+              <PlanetOrbitCanvas
+                initialPlanet="trappist1e"
+                size={ORBIT_SIZE}
+                showControls={true}
+                interactive={true}
+              />
+            </Suspense>
+          </ErrorBoundary>
         </div>
       </div>
     </div>
