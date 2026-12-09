@@ -51,10 +51,10 @@ jobs:
       - name: Type check the whole backend application with Mypy
         run: mypy app
 
-      - name: Run pytest with coverage (fail under 85% on the whole application; 87% measured on 2026-11-27)
+      - name: Run pytest with coverage (fail under 90% on the whole application; 91.34% measured on 2026-12-09)
         run: |
           set -o pipefail # otherwise 'tee' hides a failing test run
-          pytest --cov=app --cov-fail-under=85 -v --junitxml=test-results.xml 2>&1 | tee pytest-output.txt
+          pytest --cov=app --cov-fail-under=90 -v --junitxml=test-results.xml 2>&1 | tee pytest-output.txt
 
       - name: Upload test results
         uses: actions/upload-artifact@v4
