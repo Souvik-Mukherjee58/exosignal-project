@@ -23,7 +23,7 @@ def main() -> None:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # backend/, so that `app` imports
     from filelock import FileLock
 
-    from app.ml import model_registry
+    from app.ml import registry_io
     from app.ml.model_registry import LOCK_FILE, ModelRegistry
 
     artifacts, scenario, args = sys.argv[1], sys.argv[2], sys.argv[3:]
@@ -34,21 +34,21 @@ def main() -> None:
         def failing_fsync(_directory):
             raise OSError("fsync of the directory failed")
 
-        model_registry._fsync_dir = failing_fsync
+        registry_io._fsync_dir = failing_fsync
         ModelRegistry._clear_pending = crash
         reg.promote(args[0], reason="crash test")
     elif scenario == "crash_after_intent":
         ModelRegistry._write_pointer = crash
         reg.promote(args[0], reason="crash test")
     elif scenario == "crash_during_pointer_replace":
-        real_replace = model_registry._replace
+        real_replace = registry_io._replace
 
         def dying_replace(src, dst):
             if Path(dst).name == "active_version.txt":
                 crash()  # the private temporary file is written and fsynced, the rename never happens
             real_replace(src, dst)
 
-        model_registry._replace = dying_replace
+        registry_io._replace = dying_replace
         reg.promote(args[0], reason="crash test")
     elif scenario == "crash_after_commit":
         ModelRegistry._finalize_locked = crash

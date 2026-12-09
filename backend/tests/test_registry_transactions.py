@@ -19,7 +19,7 @@ from typing import Any, Dict, List, Tuple
 import filelock
 import pytest
 
-from app.ml import model_registry
+from app.ml import model_registry, registry_io
 from app.ml.model_registry import ModelRegistry, PromotionNotPerformed, atomic_write_text
 
 CHILD = Path(__file__).with_name("registry_child.py")
@@ -87,7 +87,7 @@ def _crashed(result: subprocess.CompletedProcess) -> None:
 def _fail_fsync_dir_on_call(monkeypatch: pytest.MonkeyPatch, call: int) -> None:
     """A promotion fsyncs the directory after the intent (call 1), the pointer (2) and the finalisation (3)."""
     calls = {"n": 0}
-    real = model_registry._fsync_dir
+    real = registry_io._fsync_dir
 
     def fsync_dir(directory: Path) -> None:
         calls["n"] += 1
@@ -95,13 +95,13 @@ def _fail_fsync_dir_on_call(monkeypatch: pytest.MonkeyPatch, call: int) -> None:
             raise OSError("fsync of the directory failed")
         real(directory)
 
-    monkeypatch.setattr(model_registry, "_fsync_dir", fsync_dir)
+    monkeypatch.setattr(registry_io, "_fsync_dir", fsync_dir)
 
 
 def _replace_then_raise(monkeypatch: pytest.MonkeyPatch, name: str, nth: int = 1) -> None:
     """The rename of `name` happens, then reports an error (an uncertain outcome)."""
     calls = {"n": 0}
-    real = model_registry._replace
+    real = registry_io._replace
 
     def replace(src: Path, dst: Path) -> None:
         real(src, dst)
@@ -110,13 +110,13 @@ def _replace_then_raise(monkeypatch: pytest.MonkeyPatch, name: str, nth: int = 1
             if calls["n"] == nth:
                 raise OSError("the rename reported an error after it happened")
 
-    monkeypatch.setattr(model_registry, "_replace", replace)
+    monkeypatch.setattr(registry_io, "_replace", replace)
 
 
 def _fail_replace(monkeypatch: pytest.MonkeyPatch, name: str, nth: int = 1) -> None:
     """The rename of `name` does not happen."""
     calls = {"n": 0}
-    real = model_registry._replace
+    real = registry_io._replace
 
     def replace(src: Path, dst: Path) -> None:
         if Path(dst).name == name:
@@ -125,7 +125,7 @@ def _fail_replace(monkeypatch: pytest.MonkeyPatch, name: str, nth: int = 1) -> N
                 raise OSError("the rename failed")
         real(src, dst)
 
-    monkeypatch.setattr(model_registry, "_replace", replace)
+    monkeypatch.setattr(registry_io, "_replace", replace)
 
 
 # ── the write primitive ─────────────────────────────────────────────────────────────────────────────
@@ -136,7 +136,7 @@ def test_concurrent_writers_use_private_temporary_files_and_never_mix_content(tm
     target = tmp_path / "registry.json"
     payloads = [json.dumps({"writer": w, "history": ["x" * (10 + 37 * w)] * (w + 1)}) for w in range(4)]
     seen: List[str] = []
-    real_mkstemp = model_registry.tempfile.mkstemp
+    real_mkstemp = registry_io.tempfile.mkstemp
 
     def recording_mkstemp(*args: Any, **kwargs: Any) -> Tuple[int, str]:
         fd, name = real_mkstemp(*args, **kwargs)
@@ -150,7 +150,7 @@ def test_concurrent_writers_use_private_temporary_files_and_never_mix_content(tm
             except PermissionError:  # Windows: a concurrent replace may refuse; nothing was committed
                 pass  # (no lock here on purpose: this test is about the temporary files alone)
 
-    model_registry.tempfile.mkstemp = recording_mkstemp
+    registry_io.tempfile.mkstemp = recording_mkstemp
     try:
         threads = [threading.Thread(target=writer, args=(p,)) for p in payloads]
         for t in threads:
@@ -158,7 +158,7 @@ def test_concurrent_writers_use_private_temporary_files_and_never_mix_content(tm
         for t in threads:
             t.join()
     finally:
-        model_registry.tempfile.mkstemp = real_mkstemp
+        registry_io.tempfile.mkstemp = real_mkstemp
     assert thread_errors == []
     assert len(seen) == 100 and len(set(seen)) == 100  # every write had its own temporary file
     assert all(Path(name).name.startswith("registry.json.") for name in seen)
@@ -302,8 +302,8 @@ def test_windows_rename_refusals(registry, monkeypatch, fails) -> None:
             raise PermissionError(13, "The process cannot access the file because it is being used by another process")
         return real_replace(src, dst)
 
-    monkeypatch.setattr(model_registry.time, "sleep", lambda _s: None)
-    monkeypatch.setattr(model_registry.os, "replace", refusing_replace)
+    monkeypatch.setattr(registry_io.time, "sleep", lambda _s: None)
+    monkeypatch.setattr(registry_io.os, "replace", refusing_replace)
     if os.name == "nt" and fails == 2:
         reg.promote(NEW)
         assert _pointer(artifacts) == NEW and calls["n"] == 2
@@ -597,8 +597,8 @@ def _refuse_opens(monkeypatch: pytest.MonkeyPatch, name: str, refusals: int) -> 
                 raise PermissionError(13, "Permission denied", str(path))
         return real_open(path, *args, **kwargs)
 
-    monkeypatch.setattr(model_registry, "open", refusing_open, raising=False)
-    monkeypatch.setattr(model_registry.time, "sleep", lambda _s: calls.__setitem__("sleeps", calls["sleeps"] + 1))
+    monkeypatch.setattr(registry_io, "open", refusing_open, raising=False)
+    monkeypatch.setattr(registry_io.time, "sleep", lambda _s: calls.__setitem__("sleeps", calls["sleeps"] + 1))
     return calls
 
 

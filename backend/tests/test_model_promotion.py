@@ -14,7 +14,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
-from app.ml import model_registry
+from app.ml import registry_io
 from app.ml.model_registry import ModelRegistry
 from app.services.query_engine import CatalogQueryEngine
 
@@ -77,14 +77,14 @@ def test_a_failed_registry_save_changes_nothing(registry, monkeypatch):
 def test_a_failed_pointer_switch_restores_the_saved_registry(registry, monkeypatch):
     reg, artifacts = registry
     before = _saved(artifacts)
-    real_replace = model_registry._replace
+    real_replace = registry_io._replace
 
     def broken_replace(src, dst):  # only the pointer switch fails (the rename does not happen)
         if Path(dst).name == "active_version.txt":
             raise OSError("rename failed")
         return real_replace(src, dst)
 
-    monkeypatch.setattr(model_registry, "_replace", broken_replace)
+    monkeypatch.setattr(registry_io, "_replace", broken_replace)
     with pytest.raises(OSError):
         reg.promote("v1_test_new", reason="will fail")
     monkeypatch.undo()
