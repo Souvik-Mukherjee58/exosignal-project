@@ -69,7 +69,9 @@ No catalog column has ever been renamed: there is no old name to translate.
 /api/v1/recommendations?exclude_observed=false&limit=100` (measured 2026-12-09): 22 observed planets show their
   rank among all eligible planets, the others their rank among unobserved ones, so 20 rank values appear twice; rank
   1 is shared by HD 209458 b and AU Mic b. The default (`exclude_observed=true`) is unaffected. Kept unchanged here,
-  because fixing it changes the API; Prompt 9b decides the fix.
+  because fixing it changes the API; Prompt 9b decides the fix. **Fixed in a8f39b4** (decision D1, option A): with
+  observed planets included, every row shows `priority_rank`, so ranks are unique and increasing
+  (`tests/test_recommendation_ranks.py`); the default response is unchanged.
 
 ## Consequences
 
