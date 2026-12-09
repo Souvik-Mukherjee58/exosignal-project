@@ -5,7 +5,8 @@ from pathlib import Path
 
 import pytest
 
-from app.pipeline import REGISTRY_METRICS, build_artifacts
+from app.pipeline import build_artifacts
+from app.pipeline_outputs import REGISTRY_METRICS
 
 
 @pytest.fixture

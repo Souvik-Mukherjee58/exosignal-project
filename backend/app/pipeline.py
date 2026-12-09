@@ -8,11 +8,9 @@ Usage:
 import argparse
 import datetime
 import json
-import logging
 from pathlib import Path
 from typing import Optional
 
-import numpy as np
 import pandas as pd
 
 from app.config import settings
@@ -21,16 +19,17 @@ from app.ml.anomaly_detection import AnomalyDetector
 from app.ml.evaluation import RankingBenchmarkSuite
 from app.ml.ground_truth import generate_ground_truth_labels
 from app.ml.ltr_model import PriorityRanker
-from app.ml.pca_projection import project_catalog
+from app.pipeline_commands import ARTIFACTS_ROOT, inspect_artifacts, inspect_ltr, run_evaluation, run_registry_action
+from app.pipeline_outputs import (
+    build_manifest,
+    register_and_promote,
+    write_legacy_csv,
+    write_precomputed,
+    write_root_importances,
+)
 from app.scoring.priority_scorer import TargetPriorityScorer
 from app.services.data_cleaning import DataCleaning
 from app.services.feature_engineering import FeatureEngineering
-from app.services.priority_components import to_csv_ready
-
-ARTIFACTS_ROOT = Path("artifacts")
-
-# Leaderboard metrics copied to the model registry (names as in evaluation.json; the registry page reads them).
-REGISTRY_METRICS = ("ap", "ap_ci95", "ndcg@10", "ndcg@25", "map", "precision@10", "recall@50", "pr_auc")
 
 
 def compute_sha256(filepath: Path) -> str:
@@ -171,48 +170,8 @@ def build_artifacts(
         f"      Top ranking feature: {prod_model.feature_importances['top_features'][0]['feature']} ({prod_model.feature_importances['top_features'][0]['gain_percentage']}%)"
     )
 
-    # 8. Precompute 2D PCA feature projection
-    print("[7/8] Precomputing PCA feature projections...")
-    precomputed_pca = project_catalog(scored_df)
-    with open(version_dir / "precomputed_pca.json", "w") as f:
-        json.dump(precomputed_pca, f, indent=2)
-
-    # 8. Precompute system statistics & empirical score histogram
-    print("[7/8] Precomputing population statistics and saving artifacts...")
-    scores = scored_df["priority_score"].dropna()
-    counts, bin_edges = np.histogram(scores, bins=[0, 20, 40, 60, 80, 100])
-    priority_histogram = [
-        {"range": f"{int(bin_edges[i])}-{int(bin_edges[i + 1])}", "count": int(counts[i])} for i in range(len(counts))
-    ]
-
-    precomputed_stats = {
-        "total_planets": len(scored_df),
-        "score_distribution": {
-            "min": round(float(scored_df["priority_score"].min()), 1),
-            "max": round(float(scored_df["priority_score"].max()), 1),
-            "mean": round(float(scored_df["priority_score"].mean()), 1),
-            "median": round(float(scored_df["priority_score"].median()), 1),
-            "std": round(float(scored_df["priority_score"].std()), 1),
-        },
-        "heuristic_score_distribution": {
-            "min": round(float(scored_df["target_priority_score"].min()), 1),
-            "max": round(float(scored_df["target_priority_score"].max()), 1),
-            "mean": round(float(scored_df["target_priority_score"].mean()), 1),
-            "median": round(float(scored_df["target_priority_score"].median()), 1),
-            "std": round(float(scored_df["target_priority_score"].std()), 1),
-        },
-        "priority_histogram": priority_histogram,
-        "anomaly_distribution": {
-            "min": round(float(scored_df["anomaly_score"].min()), 3),
-            "max": round(float(scored_df["anomaly_score"].max()), 3),
-            "mean": round(float(scored_df["anomaly_score"].mean()), 3),
-            "median": round(float(scored_df["anomaly_score"].median()), 3),
-        },
-        "hz_distribution": scored_df["hz_status"].value_counts().to_dict(),
-        "discovery_method_distribution": scored_df["discovery_method"].value_counts().to_dict(),
-    }
-    with open(version_dir / "precomputed_stats.json", "w") as f:
-        json.dump(precomputed_stats, f, indent=2)
+    # 8. Precompute the 2D PCA feature projection, then population statistics and the score histogram
+    write_precomputed(version_dir, scored_df)
 
     # 9. Execute ML Ranking Evaluation Benchmark
     print("[8/8] Running ML Ranking Evaluation Benchmark against ground truth...")
@@ -237,105 +196,44 @@ def build_artifacts(
 
     # Also keep a legacy CSV in processed dir for backward compatibility
     if artifacts_dir == ARTIFACTS_ROOT:
-        legacy_processed_path = Path(settings.PROCESSED_DATA_DIR) / "processed_exoplanets.csv"
-        legacy_processed_path.parent.mkdir(parents=True, exist_ok=True)
-        # Parquet keeps the typed struct; pandas would write the dict's Python repr, so CSV gets JSON explicitly.
-        to_csv_ready(scored_df).to_csv(legacy_processed_path, index=False)
+        write_legacy_csv(scored_df)
 
-    # Build manifest
-    manifest = {
-        "artifact_version": version,
-        "build_timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat(),
-        "raw_data": {"file": raw_file.name, "sha256": raw_hash, "raw_rows": len(raw_df)},
-        "catalog": {
-            "total_planets": len(scored_df),
-            "parquet_file": parquet_path.name,
-            "parquet_size_bytes": parquet_path.stat().st_size,
-        },
-        "models": {
-            "anomaly_detector": model_path.name,
-            "anomaly_algorithm": "IsolationForest + LocalOutlierFactor (in-sample)",
-            "selected_production_model": ltr_model_path.name,
-            "production_algorithm": prod_model.training_metadata["algorithm"],
-            "production_hyperparameters": prod_model.hyperparameters,
-            "ltr_model_a": ltr_model_a_path.name,
-            "ltr_model_b": ltr_model_b_path.name,
-            "variant_models_note": "ltr_model_a.joblib and ltr_model_b.joblib are retained as reference benchmarks for Variant A vs Variant B feature ablation.",
-            "top_features": prod_model.feature_importances["top_features"][:5],
-            "score_diversity": bench_report.get("score_diversity", {}),
-            "calibration": bench_report.get("calibration", {}),
-        },
-        "benchmark": {
-            "evaluation_split": bench_report["evaluation_split"],
-            "primary_metric": bench_report["primary_metric"],
-            "leaderboard": bench_report["leaderboard"],
-        },
-        "scoring_weights": scorer.scoring_config,
-        "hz_counts": scored_df["hz_status"].value_counts().to_dict(),
-    }
+    manifest = build_manifest(
+        version=version,
+        raw_file=raw_file,
+        raw_hash=raw_hash,
+        raw_rows=len(raw_df),
+        scored_df=scored_df,
+        parquet_path=parquet_path,
+        model_path=model_path,
+        ltr_model_path=ltr_model_path,
+        ltr_model_a_path=ltr_model_a_path,
+        ltr_model_b_path=ltr_model_b_path,
+        prod_model=prod_model,
+        bench_report=bench_report,
+        scoring_config=scorer.scoring_config,
+    )
     with open(version_dir / "manifest.json", "w") as f:
         json.dump(manifest, f, indent=2)
 
     # Also write a copy of ltr_feature_importance to root artifacts dir
-    with open(artifacts_dir / "ltr_feature_importance.json", "w") as f:
-        json.dump(prod_model.feature_importances, f, indent=2)
-    with open(artifacts_dir / "ltr_feature_importance_a.json", "w") as f:
-        json.dump(ltr_model_a.feature_importances, f, indent=2)
-    with open(artifacts_dir / "ltr_feature_importance_b.json", "w") as f:
-        json.dump(ltr_model_b.feature_importances, f, indent=2)
+    write_root_importances(artifacts_dir, prod_model, ltr_model_a, ltr_model_b)
 
     # The active pointer is changed only by the registry's promotion below (atomic, recorded, recoverable):
     # if registration or promotion fails, the previous version stays active (docs/adr/0008).
 
     # 10. Auto-register in Model Registry
-    print("\n[Registry] Registering artifact version in model registry...")
-    try:
-        from app.ml.model_registry import ModelRegistry
-
-        registry = ModelRegistry(artifacts_dir=str(artifacts_dir))
-
-        # Extract selected production model metrics from benchmark leaderboard
-        selected_model_name = bench_report.get("model_selection", {}).get(
-            "selected_model", "Logistic Regression (Variant A)"
-        )
-        prod_entry = next(
-            (m for m in bench_report["leaderboard"] if m["model_name"] == selected_model_name),
-            bench_report["leaderboard"][0] if bench_report["leaderboard"] else {},
-        )
-
-        registry.register_version(
-            version=version,
-            model_path=str(ltr_model_path),
-            parquet_path=str(parquet_path),
-            training_config={
-                "algorithm": prod_model.training_metadata["algorithm"],
-                "model_type": prod_model.model_type,
-                "hyperparameters": prod_model.hyperparameters,
-                "n_features": len(prod_model.feature_importances.get("all_features", [])),
-                "top_features": [f["feature"] for f in prod_model.feature_importances.get("top_features", [])[:5]],
-                "random_state": settings.RANDOM_STATE,
-                "evaluation_protocol": bench_report["evaluation_split"],
-                "score_diversity": bench_report.get("score_diversity", {}),
-                "calibration": bench_report.get("calibration", {}),
-            },
-            evaluation_metrics={
-                **{k: prod_entry.get(k) for k in REGISTRY_METRICS},
-                "eval_split": bench_report["evaluation_split"],
-            },
-            dataset_stats={
-                "total_planets": len(scored_df),
-                "raw_rows": len(raw_df),
-                "raw_sha256": raw_hash[:16] + "...",
-            },
-            notes=f"Auto-registered by pipeline build on {datetime.datetime.now(datetime.timezone.utc).isoformat()} - Selected {selected_model_name} (production model)",
-        )
-
-        registry.promote(version, reason="Pipeline auto-promotion after successful build")
-        print(f"      [OK] Registered and promoted {version} in model registry")
-    except Exception as e:  # noqa: BLE001 - logged with traceback; the build stays valid, the version is not promoted
-        # Non-fatal: the artifact is built. promote() is all or nothing, so the active version is unchanged.
-        logging.getLogger(__name__).warning("Registry registration or promotion failed", exc_info=True)
-        print(f"      [WARNING] Registry step failed; {version} is NOT promoted (active version unchanged): {e}")
+    register_and_promote(
+        artifacts_dir=artifacts_dir,
+        version=version,
+        ltr_model_path=ltr_model_path,
+        parquet_path=parquet_path,
+        prod_model=prod_model,
+        bench_report=bench_report,
+        total_planets=len(scored_df),
+        raw_rows=len(raw_df),
+        raw_hash=raw_hash,
+    )
 
     print("\nBuild complete!")
     print(f"Artifact Version: {version}")
@@ -344,64 +242,6 @@ def build_artifacts(
     active = pointer.read_text(encoding="utf-8").strip() if pointer.exists() else None
     print(f"Active version ({pointer}): {active}")
     return version_dir
-
-
-def inspect_artifacts(version: Optional[str] = None, artifacts_dir: Optional[Path] = None) -> None:
-    """Inspect active or specified artifact version."""
-    artifacts_dir = artifacts_dir or ARTIFACTS_ROOT
-    if not version:
-        active_ptr = artifacts_dir / "active_version.txt"
-        if not active_ptr.exists():
-            print("No active artifact version found.")
-            return
-        version = active_ptr.read_text().strip()
-
-    v_dir = artifacts_dir / version
-    manifest_file = v_dir / "manifest.json"
-    if not manifest_file.exists():
-        print(f"Manifest not found for version {version} at {manifest_file}")
-        return
-
-    with open(manifest_file, "r") as f:
-        manifest = json.load(f)
-
-    print("\n========================================================")
-    print(f"ExoSignal Artifact Manifest: {version}")
-    print("========================================================")
-    print(json.dumps(manifest, indent=2))
-
-
-def inspect_ltr(version: Optional[str] = None, artifacts_dir: Optional[Path] = None) -> None:
-    """Inspect Learning-to-Rank (LTR) model feature importances and metadata."""
-    artifacts_dir = artifacts_dir or ARTIFACTS_ROOT
-    if not version:
-        active_ptr = artifacts_dir / "active_version.txt"
-        if not active_ptr.exists():
-            print("No active artifact version found.")
-            return
-        version = active_ptr.read_text().strip()
-
-    v_dir = artifacts_dir / version
-    feat_file = v_dir / "ltr_feature_importance.json"
-    if not feat_file.exists():
-        feat_file = artifacts_dir / "ltr_feature_importance.json"
-
-    if not feat_file.exists():
-        print(f"LTR feature importance not found for version {version}")
-        return
-
-    with open(feat_file, "r") as f:
-        feat_data = json.load(f)
-
-    print("\n========================================================")
-    print(f"ExoSignal Ranker feature importance ({version})")
-    print("========================================================")
-    for f in feat_data.get("top_features", []):
-        # Only tree models have split counts; a logistic model's importance file has none.
-        splits = f" | Splits: {f['split_count']}" if "split_count" in f else ""
-        print(
-            f"Feature: {f['feature']:<26} | Gain: {f['gain']:<9.1f} | Attribution: {f['gain_percentage']:>5.2f}%{splits}"
-        )
 
 
 def main() -> None:
@@ -443,78 +283,11 @@ def main() -> None:
     elif args.command == "inspect":
         inspect_artifacts(version=args.version, artifacts_dir=Path(args.artifacts_dir))
     elif args.command == "evaluate":
-        from app.services.data_processor import get_data_processor
-
-        processor = get_data_processor()
-        df = processor.get_processed_data()
-        suite = RankingBenchmarkSuite()
-        report = suite.run_benchmark(df, eval_split=args.split)
-        suite.save_report(report, Path(args.artifacts_dir))
-        print("\n========================================================")
-        print("ExoSignal Primary Protocol: StratifiedGroupKFold (25 Folds, Host-Grouped)")
-        print("========================================================")
-        for m in report["leaderboard"]:
-            p_tsm = m["paired_vs_tsm_ap"]["statement"]
-            print(
-                f"Model: {m['model_name']:<38} | AP: {m['ap']:.4f} ± {m['ap_std']:.4f} | NDCG@25: {m['ndcg@25']:.4f} | P@10: {m['precision@10']:.4f} | vs TSM: {p_tsm}"
-            )
-
-        print("\n========================================================")
-        print(f"Secondary Protocol: Leave-One-Host-Out (LOHO, {report['secondary_protocol']['hosts_evaluated']} Hosts)")
-        print("========================================================")
-        for m in report["secondary_protocol"]["models"]:
-            print(
-                f"Model: {m['model_name']:<38} | Median Rank: {m['median_rank']:>5.1f} | Top 1%: {m['pct_in_top_1_pct']:>5.1f}% | Top 5%: {m['pct_in_top_5_pct']:>5.1f}% | Top 10%: {m['pct_in_top_10_pct']:>5.1f}%"
-            )
-
-        print("\n========================================================")
-        print(f"Sanity Check: {report['temporal_sanity_check']['protocol_name'].upper()}")
-        print(f"Notice: {report['temporal_sanity_check']['caveat']}")
-        print("========================================================")
-        for m in report["temporal_sanity_check"]["leaderboard"]:
-            print(
-                f"Model: {m['model_name']:<38} | P@10: {m['precision@10']:.4f} | NDCG@10: {m['ndcg@10']:.4f} | MAP: {m['map']:.4f} | PR-AUC: {m['pr_auc']:.4f}"
-            )
+        run_evaluation(args.split, Path(args.artifacts_dir))
     elif args.command == "ltr":
         inspect_ltr(version=args.version, artifacts_dir=Path(args.artifacts_dir))
     elif args.command == "registry":
-        from app.ml.model_registry import ModelRegistry
-
-        registry = ModelRegistry(artifacts_dir=args.artifacts_dir)
-
-        if args.action == "list":
-            versions = registry.list_versions()
-            if not versions:
-                print("No versions registered in the model registry.")
-            else:
-                print(f"\n{'Version':<20} {'Status':<14} {'NDCG@10':<10} {'MAP':<10} {'Registered':<22}")
-                print("-" * 80)
-                for v in versions:
-                    ndcg = f"{v['ndcg_at_10']:.4f}" if v["ndcg_at_10"] else "N/A"
-                    m = f"{v['map']:.4f}" if v["map"] else "N/A"
-                    print(f"{v['version']:<20} {v['status']:<14} {ndcg:<10} {m:<10} {v['registered_at']:<22}")
-
-        elif args.action == "validate":
-            version = args.version or registry.get_active_version()
-            if not version:
-                print("No version specified and no active version found.")
-                return
-            result = registry.validate_integrity(version)
-            print(json.dumps(result, indent=2))
-
-        elif args.action == "compare":
-            if not args.version_a or not args.version_b:
-                print("Both --version-a and --version-b are required for compare.")
-                return
-            result = registry.compare_versions(args.version_a, args.version_b)
-            print(json.dumps(result, indent=2))
-
-        elif args.action == "rollback":
-            rolled = registry.rollback(reason=args.reason)
-            if rolled:
-                print(f"✅ Rolled back to version: {rolled}")
-            else:
-                print("No previous version available for rollback.")
+        run_registry_action(args)
 
 
 if __name__ == "__main__":
