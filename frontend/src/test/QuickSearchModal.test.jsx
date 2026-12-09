@@ -149,7 +149,7 @@ describe('QuickSearchModal: opening and closing', () => {
   });
 
   // Current behaviour, fix pending: nothing sends the focus back to the control that opened the modal.
-  it('does not return the focus to the control that opened it', () => {
+  it('returns the focus to the control that opened it', () => {
     vi.useFakeTimers();
     open({ startOpen: false });
     const opener = screen.getByRole('button', { name: 'Open the modal' });
@@ -160,8 +160,22 @@ describe('QuickSearchModal: opening and closing', () => {
     });
     expect(input()).toHaveFocus();
     press('Escape');
+    expect(opener).toHaveFocus();
+  });
+
+  it('closes without error when the control that opened it is gone', () => {
+    vi.useFakeTimers();
+    const opener = document.createElement('button'); // outside React: the test may remove it
+    document.body.appendChild(opener);
+    opener.focus();
+    open({ startOpen: true });
+    act(() => {
+      vi.advanceTimersByTime(50);
+    });
+    expect(input()).toHaveFocus();
+    opener.remove();
+    expect(() => press('Escape')).not.toThrow();
     expect(opener).not.toHaveFocus();
-    expect(document.body).toHaveFocus();
   });
 
   it('removes its keyboard listeners when it unmounts', () => {
@@ -308,6 +322,17 @@ describe('QuickSearchModal: the keyboard', () => {
     await search();
     fireEvent.click(screen.getByText('SYN-3 b'));
     expect(selectedName()).toBe('SYN-3 b');
+  });
+
+  it('returns the focus to the opener after a target is chosen', async () => {
+    open({ startOpen: false });
+    const opener = screen.getByRole('button', { name: 'Open the modal' });
+    opener.focus();
+    fireEvent.click(opener);
+    await search();
+    press('Enter');
+    expect(screen.getByText('Now at /planet/SYN-1%20b')).toBeInTheDocument();
+    expect(opener).toHaveFocus();
   });
 
   it('opens the selected target with Enter and closes', async () => {

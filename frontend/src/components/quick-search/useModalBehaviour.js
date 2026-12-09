@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 
-/** Scroll lock, focus on the search field when opened, and a Tab trap inside the modal. */
+/** Scroll lock, focus on the search field when opened, a Tab trap inside the modal, focus back to the opener. */
 export const useModalBehaviour = (isOpen) => {
   const inputRef = useRef(null);
   const modalRef = useRef(null);
@@ -14,6 +14,16 @@ export const useModalBehaviour = (isOpen) => {
         document.body.style.overflow = originalOverflow;
       };
     }
+  }, [isOpen]);
+
+  // Return the focus to the control that opened the modal, if it is still on the page
+  useEffect(() => {
+    if (!isOpen) return;
+    const opener = document.activeElement;
+    return () => {
+      if (opener instanceof HTMLElement && opener !== document.body && opener.isConnected)
+        opener.focus();
+    };
   }, [isOpen]);
 
   // Focus input on open
