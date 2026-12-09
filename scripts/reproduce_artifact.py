@@ -26,6 +26,7 @@ import pandas as pd
 BACKEND = Path(__file__).resolve().parent.parent / "backend"
 sys.path.insert(0, str(BACKEND))
 
+from app.artifacts import resolve_active_artifact  # noqa: E402 - needs the sys.path entry above
 from app.integrity import sha256_file  # noqa: E402 - needs the sys.path entry above
 
 # The app's hashing function, under the name this script has always used (one implementation: docs/adr/0010).
@@ -111,9 +112,13 @@ def check_content(version_dir: Path) -> List[str]:
     return problems
 
 
+def active_version_dir(artifacts: Path) -> Path:
+    """The active version's directory, through the same checks as the server (fails closed)."""
+    return resolve_active_artifact(artifacts).version_dir
+
+
 def main() -> int:
-    artifacts = BACKEND / "artifacts"
-    version_dir = artifacts / (artifacts / "active_version.txt").read_text(encoding="utf-8").strip()
+    version_dir = active_version_dir(BACKEND / "artifacts")
     problems = check_files(version_dir) + check_content(version_dir)
     for p in problems:
         print(f"[DIFFERENT] {p}")

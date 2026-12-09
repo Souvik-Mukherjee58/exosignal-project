@@ -22,6 +22,7 @@ from sklearn.model_selection import GroupKFold, StratifiedGroupKFold
 # Add backend directory to Python path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "backend"))
 
+from app.artifacts import resolve_active_artifact  # noqa: E402
 from app.ml.ground_truth import generate_ground_truth_labels  # noqa: E402
 from app.ml.ltr_model import ExoSignalLTRModel  # noqa: E402
 from app.services.data_processor import get_data_processor  # noqa: E402
@@ -249,18 +250,20 @@ def update_evaluation_json(res: dict, eval_json_path: Path) -> None:
     print(f"[+] Updated nested_cv in: {eval_json_path}")
 
 
+def active_evaluation_json(repo_root: Path) -> Path:
+    """The active version's evaluation.json (fails closed on a missing or invalid pointer or file)."""
+    artifact = resolve_active_artifact(repo_root / "backend" / "artifacts", require=("evaluation.json",))
+    return artifact.file("evaluation.json")
+
+
 def main() -> None:
     res = run_nested_cv()
     repo_root = Path(__file__).resolve().parent.parent
     report_path = repo_root / "reports" / "NESTED_CV.md"
     write_nested_cv_report(res, report_path)
 
-    # Also update active evaluation.json
-    active_ptr = repo_root / "backend" / "artifacts" / "active_version.txt"
-    if active_ptr.exists():
-        version = active_ptr.read_text().strip()
-        eval_json_path = repo_root / "backend" / "artifacts" / version / "evaluation.json"
-        update_evaluation_json(res, eval_json_path)
+    # Also update the active version's evaluation.json
+    update_evaluation_json(res, active_evaluation_json(repo_root))
 
 
 if __name__ == "__main__":

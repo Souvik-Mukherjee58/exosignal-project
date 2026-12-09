@@ -13,8 +13,12 @@ Usage:
 
 import argparse
 import json
+import sys
 from pathlib import Path
 from typing import Any, Dict, Optional
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "backend"))
+from app.artifacts import resolve_active_artifact  # noqa: E402 - needs the sys.path entry above
 
 
 def find_manifest(workspace_root: Path, manifest_arg: Optional[str] = None) -> Path:
@@ -23,23 +27,9 @@ def find_manifest(workspace_root: Path, manifest_arg: Optional[str] = None) -> P
         if p.exists():
             return p
 
-    artifacts_dir = workspace_root / "backend" / "artifacts"
-    active_ptr = artifacts_dir / "active_version.txt"
-    if active_ptr.exists():
-        version = active_ptr.read_text().strip()
-        candidate = artifacts_dir / version / "manifest.json"
-        if candidate.exists():
-            return candidate
-
-    candidates = list(artifacts_dir.glob("*/manifest.json"))
-    if candidates:
-        return candidates[0]
-
-    root_manifest = artifacts_dir / "manifest.json"
-    if root_manifest.exists():
-        return root_manifest
-
-    raise FileNotFoundError("Could not find manifest.json in backend/artifacts/")
+    # The active version's manifest only: never another version's or a root copy.
+    artifact = resolve_active_artifact(workspace_root / "backend" / "artifacts", require=("manifest.json",))
+    return artifact.file("manifest.json")
 
 
 def get_dataset_size_str(manifest_data: Dict[str, Any]) -> str:

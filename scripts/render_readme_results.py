@@ -17,6 +17,9 @@ import sys
 from pathlib import Path
 from typing import Any, Dict, Optional
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "backend"))
+from app.artifacts import resolve_active_artifact  # noqa: E402 - needs the sys.path entry above
+
 
 def find_evaluation_json(workspace_root: Path, json_arg: Optional[str] = None) -> Path:
     if json_arg:
@@ -25,23 +28,10 @@ def find_evaluation_json(workspace_root: Path, json_arg: Optional[str] = None) -
             return path
         raise FileNotFoundError(f"Specified evaluation file not found: {json_arg}")
 
-    artifacts_dir = workspace_root / "backend" / "artifacts"
-    active_ptr = artifacts_dir / "active_version.txt"
-    if active_ptr.exists():
-        version = active_ptr.read_text().strip()
-        candidate = artifacts_dir / version / "evaluation.json"
-        if candidate.exists():
-            return candidate
-
-    fallback = artifacts_dir / "evaluation.json"
-    if fallback.exists():
-        return fallback
-
-    # Check any subfolder for evaluation.json
-    for sub in artifacts_dir.glob("v*/evaluation.json"):
-        return sub
-
-    raise FileNotFoundError("Could not locate evaluation.json in backend/artifacts/")
+    # The active version's report only: a missing or invalid pointer, or a missing file, is an error (never another
+    # version's report or a root copy).
+    artifact = resolve_active_artifact(workspace_root / "backend" / "artifacts", require=("evaluation.json",))
+    return artifact.file("evaluation.json")
 
 
 def generate_results_table(eval_data: dict) -> str:
@@ -115,7 +105,9 @@ def generate_loadtest_table(workspace_root: Path, summary_arg: Optional[str] = N
     http_reqs = metrics.get("http_reqs", {}).get("values", {})
     duration = metrics.get("http_req_duration", {}).get("values", {})
     failed = metrics.get("http_req_failed", {}).get("values", {})
-    vus_max = metrics.get("vus_max", {}).get("values", {}).get("max") or metrics.get("vus", {}).get("values", {}).get("max", 200)
+    vus_max = metrics.get("vus_max", {}).get("values", {}).get("max") or metrics.get("vus", {}).get("values", {}).get(
+        "max", 200
+    )
 
     rps = float(http_reqs.get("rate", 0.0))
     p50 = float(duration.get("med", duration.get("p(50)", 0.0)))
@@ -153,7 +145,7 @@ def update_readme(readme_path: Path, results_table: str, loadtest_table: str, ch
     if "<!-- LOADTEST:START -->" in new_content and "<!-- LOADTEST:END -->" in new_content:
         new_content = update_section(new_content, "<!-- LOADTEST:START -->", "<!-- LOADTEST:END -->", loadtest_table)
 
-    is_fresh = (content.strip() == new_content.strip())
+    is_fresh = content.strip() == new_content.strip()
 
     if check_only:
         return is_fresh

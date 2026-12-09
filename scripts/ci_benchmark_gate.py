@@ -57,13 +57,14 @@ def count_verified_planets(path: Path = LABELS_CSV, review_log: Path = REVIEW_LO
 def validate_committed_report(backend: Path = BACKEND, metrics: Sequence[str] = DEFAULT_METRICS) -> List[str]:
     """Structural checks on the committed evaluation report of the active artifact."""
     errors: List[str] = []
-    pointer = backend / "artifacts" / "active_version.txt"
-    if not pointer.exists():
-        return ["artifacts/active_version.txt missing"]
-    version = pointer.read_text(encoding="utf-8").strip()
-    path = backend / "artifacts" / version / "evaluation.json"
-    if not path.exists():
-        return [f"artifacts/{version}/evaluation.json missing"]
+    if str(backend) not in sys.path:
+        sys.path.insert(0, str(backend))
+    from app.artifacts import ArtifactResolutionError, resolve_active_artifact
+
+    try:
+        path = resolve_active_artifact(backend / "artifacts", require=("evaluation.json",)).file("evaluation.json")
+    except ArtifactResolutionError as err:
+        return [f"active artifact: {err}"]
     report: Dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
     board = report.get("leaderboard") or []
     names = [m.get("model_name", "") for m in board]

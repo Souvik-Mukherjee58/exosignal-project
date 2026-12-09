@@ -57,6 +57,11 @@ import numpy as np
 import pandas as pd
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO_ROOT / "backend"))
+from app.artifacts import (  # noqa: E402 - needs the sys.path entry above
+    ArtifactResolutionError,
+    resolve_active_artifact,
+)
 
 STSCI_PROGRAM_URL = "https://www.stsci.edu/jwst/science-execution/program-information?id={pid}"
 NASA_TAP_URL = "https://exoplanetarchive.ipac.caltech.edu/TAP/sync"
@@ -801,10 +806,11 @@ def assign_planet_event(
 def load_eligible_planets(catalog_path: Optional[Path]) -> Optional[set]:
     """Planet names that are transmission-eligible in our processed catalog (None if unavailable)."""
     candidates: List[Path] = [catalog_path] if catalog_path else []
-    active = REPO_ROOT / "backend" / "artifacts" / "active_version.txt"
-    if active.exists():
-        version = active.read_text(encoding="utf-8").strip()
-        candidates.append(REPO_ROOT / "backend" / "artifacts" / version / "planets.parquet")
+    try:
+        artifact = resolve_active_artifact(REPO_ROOT / "backend" / "artifacts", require=("planets.parquet",))
+        candidates.append(artifact.file("planets.parquet"))
+    except ArtifactResolutionError as err:  # no valid active catalog: never a path the pointer leads outside
+        print(f"      [WARN] No active catalog: {err}")
     candidates.append(REPO_ROOT / "backend" / "data" / "processed" / "processed_exoplanets.csv")
     for p in candidates:
         if p.exists():
