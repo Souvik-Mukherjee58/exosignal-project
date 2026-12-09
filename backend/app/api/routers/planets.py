@@ -147,7 +147,7 @@ def get_recommendations(
 
     results = []
     for idx, p in enumerate(planets):
-        known_rank = rank_for_response(p)
+        known_rank = rank_for_response(p, include_observed=not exclude_observed)
         rank = known_rank if known_rank is not None else offset + idx + 1
         score = _float_or_none(p.get("priority_score"))
         if score is None:

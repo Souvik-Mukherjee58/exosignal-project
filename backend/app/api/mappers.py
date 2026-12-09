@@ -37,14 +37,15 @@ def _flag_or_none(val: Any) -> Optional[bool]:
     return bool(val)
 
 
-def rank_for_response(row: Mapping[str, Any]) -> Optional[int]:
-    """The rank a recommendation shows: a named rule over two DIFFERENT quantities, not a column fallback.
+def rank_for_response(row: Mapping[str, Any], include_observed: bool = False) -> Optional[int]:
+    """The rank a recommendation shows: one scale per request (decision D1, option A).
 
-    An unobserved planet shows `unobserved_rank`, its rank among unobserved eligible planets. A planet JWST has
-    observed has no unobserved rank and shows `priority_rank`, its rank among all eligible planets. With observed
-    planets included (exclude_observed=false) the two scales mix and ranks repeat: a known defect, kept unchanged
-    here and recorded in docs/adr/0011 (fixed separately, with its own API decision).
+    Observed planets excluded (the default): `unobserved_rank`, the rank among unobserved eligible planets; a row
+    without one falls back to `priority_rank`. Observed planets included: `priority_rank`, the rank among all
+    eligible planets, for every row, so ranks never repeat (the two scales used to mix: docs/adr/0011).
     """
+    if include_observed:
+        return _int_or_none(row.get("priority_rank"))
     unobserved = _int_or_none(row.get("unobserved_rank"))
     return unobserved if unobserved is not None else _int_or_none(row.get("priority_rank"))
 
