@@ -12,7 +12,7 @@ import logging
 import threading
 import time
 from pathlib import Path
-from typing import Any, Dict, FrozenSet, List, Optional, Tuple, cast
+from typing import Any, Dict, FrozenSet, List, Optional, Tuple
 
 import duckdb
 import numpy as np
@@ -22,70 +22,22 @@ from app.catalog_schema import CATALOG_SCHEMA, conform_catalog
 from app.catalog_schema import REQUIRED_COLUMNS as _SCHEMA_REQUIRED
 from app.config import resolve_artifacts_dir
 from app.ml.pca_projection import project_catalog
+from app.services.catalog_queries import CatalogQueries
+from app.services.catalog_sql import (  # moved to app.services.catalog_sql; re-exported here, callers unchanged
+    _LISTING_COLUMNS as _LISTING_COLUMNS,
+)
+from app.services.catalog_sql import (
+    _fetch_one as _fetch_one,
+)
+from app.services.catalog_stats import CatalogStats
 
 logger = logging.getLogger(__name__)
 
 # Every column of the catalog schema is required (app/catalog_schema.py, docs/adr/0011).
 REQUIRED_COLUMNS = frozenset(_SCHEMA_REQUIRED)
 
-# The columns query_planets returns, every one present in every served catalog (the schema guarantees it). Both
-# names of a duplicate group are returned: callers read either; filters and sorting use the canonical name.
-_LISTING_COLUMNS = (
-    "planet_name",
-    "target_priority_score",
-    "ml_priority_score",
-    "ml_rank",
-    "rank_delta",
-    "planet_radius",
-    "planet_mass",
-    "orbital_period",
-    "equilibrium_temperature",
-    "distance",
-    "hz_status",
-    "anomaly_score",
-    "discovery_method",
-    "priority_score",
-    "priority_rank",
-    "heuristic_habitability_score",
-    "is_transiting",
-    "eligible_for_transmission",
-    "exclusion_reason",
-    "already_observed_jwst",
-    "is_jwst_target",
-    "tsm",
-    "tsm_threshold",
-    "kempton_size_class",
-    "percentile_rank",
-    "percentile_rank_string",
-    "oof_ml_rank",
-    "oof_priority_score",
-    "unobserved_rank",
-    "stellar_name",
-    "semi_major_axis",
-    "stellar_radius",
-    "stellar_mass",
-    "stellar_effective_temperature",
-    "stellar_metallicity",
-    "j_magnitude",
-    "k_magnitude",
-    "earth_similarity",
-    "mass_source",
-    "mass_is_estimated",
-)
 
-
-def _fetch_one(cursor: Any, sql: str) -> Tuple[Any, ...]:
-    """Run a query that always returns exactly one row (an aggregate such as COUNT).
-
-    No row means the engine is broken, not that there is no data, so it is an error rather than None.
-    """
-    row = cursor.execute(sql).fetchone()
-    if row is None:
-        raise RuntimeError(f"Query returned no row: {' '.join(sql.split())[:80]}")
-    return cast(Tuple[Any, ...], row)
-
-
-class CatalogQueryEngine:
+class CatalogQueryEngine(CatalogQueries, CatalogStats):
     """
     Vectorized SQL query engine over the exoplanet Parquet catalog.
 
@@ -242,253 +194,6 @@ class CatalogQueryEngine:
     # ---------------------------------------------------------------------------
     # Analytical Query Operations
     # ---------------------------------------------------------------------------
-
-    def query_planets(
-        self,
-        limit: int = 100,
-        offset: int = 0,
-        min_priority: float = 0.0,
-        max_priority: float = 100.0,
-        q: Optional[str] = None,
-        hz_status: Optional[str] = None,
-        sort_by: str = "heuristic",
-        eligible_only: bool = False,
-        exclude_observed: bool = False,
-        size_class: Optional[str] = None,
-    ) -> List[Dict[str, Any]]:
-        """
-        Query exoplanets with predicate pushdown, parametric filters, and pagination.
-
-        Uses parameterized SQL to guarantee SQL-injection safety.
-        """
-        cursor = self.get_cursor()
-
-        # Filters and sorting use the canonical name of each duplicate group (app/catalog_schema.py): the duplicates
-        # hold the same values, checked when the catalog loaded, so the rows and their order are those of either name.
-        if sort_by == "heuristic":
-            sort_order = "target_priority_score DESC"
-            filter_col = "target_priority_score"
-        elif sort_by == "ml":
-            sort_order = "priority_rank ASC NULLS LAST"  # ineligible planets have a score but no rank
-            filter_col = "priority_score"
-        elif sort_by == "priority":
-            filter_col = "priority_score"
-            sort_order = "priority_rank ASC NULLS LAST"
-        else:
-            sort_order = "target_priority_score DESC"
-            filter_col = "target_priority_score"
-
-        where_clauses: List[str] = []
-        params: List[Any] = []
-        if sort_by == "heuristic" or min_priority > 0.0 or max_priority < 100.0:
-            where_clauses += [f"{filter_col} >= ?", f"{filter_col} <= ?"]
-            params += [float(min_priority), float(max_priority)]
-            if sort_by in ("priority", "ml"):
-                # A model score of an ineligible planet means nothing, so no score range can select it.
-                where_clauses.append("eligible_for_transmission = true")
-
-        if eligible_only:
-            where_clauses.append("eligible_for_transmission = true")
-
-        if exclude_observed:
-            where_clauses.append("(already_observed_jwst IS NULL OR already_observed_jwst = false)")
-
-        if size_class and size_class.strip():
-            sc = size_class.strip().lower()
-            if "terrestrial" in sc or "rocky" in sc:
-                where_clauses.append("lower(kempton_size_class) = 'terrestrial'")
-            elif "small" in sc:
-                where_clauses.append("lower(kempton_size_class) = 'small sub-neptune'")
-            elif "large" in sc:
-                where_clauses.append("lower(kempton_size_class) = 'large sub-neptune'")
-            elif "giant" in sc or "jovian" in sc:
-                where_clauses.append(  # parenthesised: a bare OR would bypass every other filter
-                    "(lower(kempton_size_class) LIKE '%giant%' OR lower(kempton_size_class) LIKE '%jovian%')"
-                )
-            else:
-                where_clauses.append("contains(lower(kempton_size_class), ?)")
-                params.append(sc)
-
-        if q and q.strip():
-            # contains() is a literal match: '%' and '_' in user input are not wildcards. A variant that is
-            # empty after normalisation would match every row, so it is left out.
-            clean_q = q.strip().lower()
-            name_matches = ["contains(lower(planet_name), ?)"]
-            params.append(clean_q)
-            spaced = clean_q.replace("-", " ").strip()
-            if spaced:
-                name_matches.append("contains(replace(lower(planet_name), '-', ' '), ?)")
-                params.append(spaced)
-            compact = clean_q.replace("-", "").replace(" ", "")
-            if compact:
-                name_matches.append("contains(replace(replace(lower(planet_name), '-', ''), ' ', ''), ?)")
-                params.append(compact)
-            where_clauses.append("(" + " OR ".join(name_matches) + ")")
-
-        if hz_status and hz_status.strip():
-            where_clauses.append("lower(hz_status) = ?")
-            params.append(hz_status.strip().lower())
-
-        where_sql = " AND ".join(where_clauses) or "true"
-        params.extend([int(limit), int(offset)])
-
-        select_sql = ",\n                ".join(_LISTING_COLUMNS)
-        sql = f"""
-            SELECT
-                {select_sql}
-            FROM planets
-            WHERE {where_sql}
-            ORDER BY {sort_order}, planet_name ASC
-            LIMIT ? OFFSET ?
-        """
-
-        df = cursor.execute(sql, params).df()
-        return df.to_dict(orient="records")
-
-    def get_planet_by_name(self, planet_name: str) -> Optional[Dict[str, Any]]:
-        """
-        Retrieve complete details for a single planet using exact case-insensitive match.
-        """
-        if not planet_name or not planet_name.strip():
-            return None
-
-        cursor = self.get_cursor()
-        clean = planet_name.strip()
-        sql = """
-            SELECT *
-            FROM planets
-            WHERE lower(trim(planet_name)) = lower(trim(?))
-               OR replace(lower(trim(planet_name)), '-', ' ') = replace(lower(trim(?)), '-', ' ')
-               OR replace(replace(lower(trim(planet_name)), '-', ''), ' ', '') = replace(replace(lower(trim(?)), '-', ''), ' ', '')
-            LIMIT 1
-        """
-        df = cursor.execute(sql, [clean, clean, clean]).df()
-        if df.empty:
-            return None
-        return df.iloc[0].to_dict()
-
-    def get_top_targets(
-        self, limit: int = 10, min_priority: float = 0.0, sort_by: str = "priority", exclude_observed: bool = True
-    ) -> List[Dict[str, Any]]:
-        """Retrieve highest-ranked targets above priority threshold (eligible unobserved planets only by default)."""
-        return self.query_planets(
-            limit=limit,
-            offset=0,
-            min_priority=min_priority,
-            sort_by=sort_by,
-            eligible_only=True,
-            exclude_observed=exclude_observed,
-        )
-
-    def get_known_jwst_targets(self) -> List[Dict[str, Any]]:
-        """Planets labelled as JWST targets in the artifact (unverified labels), by out-of-fold rank."""
-        cursor = self.get_cursor()
-        # priority_rank is the canonical name of the oof_ml_rank group (equal values, checked at load).
-        sql = """
-            SELECT *
-            FROM planets
-            WHERE (already_observed_jwst = true)
-            ORDER BY priority_rank ASC NULLS LAST, priority_score DESC, planet_name ASC
-        """
-        df = cursor.execute(sql).df()
-        return df.to_dict(orient="records")
-
-    def get_recommendations(
-        self, limit: int = 25, offset: int = 0, exclude_observed: bool = True, size_class: Optional[str] = None
-    ) -> List[Dict[str, Any]]:
-        """Retrieve candidate recommendations filtered by observation status and size class."""
-        return self.query_planets(
-            limit=limit,
-            offset=offset,
-            min_priority=0.0,
-            sort_by="priority",
-            eligible_only=True,
-            exclude_observed=exclude_observed,
-            size_class=size_class,
-        )
-
-    def get_analysis_stats(self) -> Dict[str, Any]:
-        """
-        Compute population-level statistical aggregates in a single vectorized SQL pass.
-        """
-        cursor = self.get_cursor()
-
-        # Score distribution
-        score_stats = _fetch_one(
-            cursor,
-            """
-            SELECT
-                COUNT(*) as total_planets,
-                min(target_priority_score) as min_score,
-                max(target_priority_score) as max_score,
-                avg(target_priority_score) as mean_score,
-                median(target_priority_score) as median_score,
-                stddev_pop(target_priority_score) as std_score,
-                min(anomaly_score) as min_anomaly,
-                max(anomaly_score) as max_anomaly,
-                avg(anomaly_score) as mean_anomaly,
-                median(anomaly_score) as median_anomaly
-            FROM planets
-        """,
-        )
-
-        # Empirical histogram bins (0-20, 20-40, 40-60, 60-80, 80-100)
-        hist_rows = cursor.execute("""
-            SELECT
-                CASE
-                    WHEN target_priority_score < 20 THEN '0-20'
-                    WHEN target_priority_score < 40 THEN '20-40'
-                    WHEN target_priority_score < 60 THEN '40-60'
-                    WHEN target_priority_score < 80 THEN '60-80'
-                    ELSE '80-100'
-                END as score_bin,
-                COUNT(*) as count
-            FROM planets
-            GROUP BY 1
-            ORDER BY 1
-        """).fetchall()
-        bin_map = {r[0]: r[1] for r in hist_rows}
-        standard_bins = ["0-20", "20-40", "40-60", "60-80", "80-100"]
-        priority_histogram = [{"range": b, "count": bin_map.get(b, 0)} for b in standard_bins]
-
-        # Habitable zone breakdown
-        hz_rows = cursor.execute("""
-            SELECT hz_status, COUNT(*) as count
-            FROM planets
-            GROUP BY hz_status
-            ORDER BY count DESC, hz_status
-        """).fetchall()
-        hz_distribution = {r[0]: r[1] for r in hz_rows if r[0] is not None}
-
-        # Discovery method breakdown
-        disc_rows = cursor.execute("""
-            SELECT discovery_method, COUNT(*) as count
-            FROM planets
-            WHERE discovery_method IS NOT NULL
-            GROUP BY discovery_method
-            ORDER BY count DESC, discovery_method
-        """).fetchall()
-        discovery_distribution = {r[0]: r[1] for r in disc_rows}
-
-        return {
-            "total_planets": int(score_stats[0]),
-            "score_distribution": {
-                "min": round(float(score_stats[1]), 1),
-                "max": round(float(score_stats[2]), 1),
-                "mean": round(float(score_stats[3]), 1),
-                "median": round(float(score_stats[4]), 1),
-                "std": round(float(score_stats[5]), 1),
-            },
-            "priority_histogram": priority_histogram,
-            "anomaly_distribution": {
-                "min": round(float(score_stats[6]), 3),
-                "max": round(float(score_stats[7]), 3),
-                "mean": round(float(score_stats[8]), 3),
-                "median": round(float(score_stats[9]), 3),
-            },
-            "hz_distribution": hz_distribution,
-            "discovery_method_distribution": discovery_distribution,
-        }
 
     def benchmark_latency(self, iterations: int = 100) -> Dict[str, Any]:
         """
