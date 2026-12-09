@@ -17,6 +17,10 @@ vi.mock('../components/ShapWaterfall', () => ({
 const openExplorer = async (planets = PLANETS) => {
   planetsApi.getAll.mockResolvedValue(planets);
   renderPage(<Explorer />);
+  // The badge reads "0 MATCHING TARGETS" before the (debounced) request answers: wait for the request and for the
+  // end of loading, not for the badge, or the next assertion races the data (seen on CI run 48406806161).
+  await waitFor(() => expect(planetsApi.getAll).toHaveBeenCalled());
+  await waitFor(() => expect(screen.queryByText(/Querying DuckDB/)).not.toBeInTheDocument());
   await screen.findByText(/MATCHING TARGETS|MATCHES LOADED/);
 };
 const names = () => planetLinkNames(screen);

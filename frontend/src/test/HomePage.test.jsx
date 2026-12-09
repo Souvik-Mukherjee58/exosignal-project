@@ -61,7 +61,8 @@ describe('Home: loaded state', () => {
       'href',
       '/methodology'
     );
-    expect(screen.getByText('Orbit canvas')).toBeInTheDocument();
+    // The orbit animation is a lazy chunk (c94af01): it renders after its import resolves.
+    expect(await screen.findByText('Orbit canvas')).toBeInTheDocument();
   });
 
   it('shows the key numbers of the catalogue and the model', async () => {
