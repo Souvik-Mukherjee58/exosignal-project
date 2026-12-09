@@ -11,8 +11,8 @@ from app.ml.ground_truth import generate_ground_truth_labels
 
 def compute_reliability_calibration(y_true: np.ndarray, y_score: np.ndarray, n_bins: int = 5) -> Dict[str, Any]:
     """
-    Compute reliability diagram / calibration bins.
-    Explicitly clarifies that scores are monotonic ranking scores rather than probabilities.
+    Reliability bins: n_bins equal-width bins over [0, 1] (the last one closed), each with its planet count, mean
+    score and observed positive rate. The result states (calibration_nature) that the scores are ranking scores.
     """
     bins = np.linspace(0.0, 1.0, n_bins + 1)
     bin_results = []

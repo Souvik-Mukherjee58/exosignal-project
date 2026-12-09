@@ -32,11 +32,12 @@ class RankerScoring:
     def score_catalog(self, df: pd.DataFrame, oof_predictions: Optional[Dict[str, float]] = None) -> pd.DataFrame:
         """
         Augment catalog with LTR priority scores and deterministic rankings.
-        - Labelled planets (already_observed_jwst == True): scored via out-of-fold cross-validation.
-        - Unlabelled candidates: scored via production model.
-        - Main recommendation ranks: priority_rank (1..N_unobserved) for unobserved targets.
-        - Validation ranks: oof_ml_rank (1..N_eligible) for all eligible candidates.
-        - Percentile rank: 'Top X.X% of 4,643 eligible planets'.
+        - Labelled planets (already_observed_jwst == True): scored out of fold when an out-of-fold value exists,
+          otherwise in sample.
+        - Unlabelled candidates: scored by this (production) model in sample, even when an out-of-fold value exists.
+        - priority_rank, ml_rank and oof_ml_rank: one rank 1..N_eligible over all eligible planets (observed included).
+        - unobserved_rank: 1..N_unobserved over eligible planets not yet observed.
+        - Percentile rank: 'Top X.X% of N eligible', N being the number of eligible planets in `df`.
         """
         df = df.copy()
         if "already_observed_jwst" not in df.columns:
@@ -108,7 +109,7 @@ class RankerScoring:
             df.loc[elig_df.index, "ml_rank"] = global_ranks
             df.loc[elig_df.index, "priority_rank"] = global_ranks
 
-            # Percentile ranks: Top X.X% of 4,643 eligible
+            # Percentile ranks: Top X.X% of N eligible
             percentiles = np.maximum(0.1, np.round((global_ranks / float(n_eligible)) * 100.0, 1))
             df.loc[elig_df.index, "percentile_rank"] = percentiles
             df.loc[elig_df.index, "percentile_rank_string"] = [

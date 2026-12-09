@@ -207,7 +207,7 @@ class PriorityRanker(RankerScoring):
         return self
 
     def predict_raw_scores(self, df: pd.DataFrame) -> np.ndarray:
-        """Predict continuous probability scores P(y=1) in [0.0, 1.0]."""
+        """The model's class-1 probability in [0.0, 1.0]: a ranking score, not calibrated (see compute_reliability_calibration)."""
         if not self.is_fitted:
             raise ValueError("PriorityRanker must be fitted before predict")
         X = self.feature_extractor.transform(df)
@@ -215,7 +215,7 @@ class PriorityRanker(RankerScoring):
         return probs
 
     def predict_priority_scores(self, df: pd.DataFrame) -> np.ndarray:
-        """Output calibrated priority scores on [0.0, 100.0] continuous scale."""
+        """Priority scores on [0.0, 100.0]: predict_raw_scores x 100, clipped (ranking scores, not calibrated)."""
         raw_probs = self.predict_raw_scores(df)
         scores = np.clip(raw_probs * 100.0, 0.0, 100.0)
         return scores
