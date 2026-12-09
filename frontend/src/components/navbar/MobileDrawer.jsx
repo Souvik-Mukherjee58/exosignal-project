@@ -11,6 +11,7 @@ const MobileDrawer = ({ location, favorites, systemStatus, setMobileMenuOpen }) 
         key={item.path}
         to={item.path}
         onClick={() => setMobileMenuOpen(false)}
+        aria-current={location.pathname === item.path ? 'page' : undefined}
         className={`block px-3 py-2 rounded-lg text-sm font-medium ${
           location.pathname === item.path
             ? 'bg-exosignal-cyan/20 text-exosignal-cyan font-bold'

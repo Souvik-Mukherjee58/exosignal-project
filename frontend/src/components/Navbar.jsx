@@ -79,6 +79,7 @@ const Navbar = () => {
                 <Link
                   key={item.path}
                   to={item.path}
+                  aria-current={isActive ? 'page' : undefined}
                   className={`relative px-1.5 2xl:px-2.5 py-2 rounded-xl text-[13px] 2xl:text-sm font-semibold whitespace-nowrap transition-all duration-200 flex items-center space-x-1.5 ${
                     isActive
                       ? 'text-white bg-exosignal-cyan/15 border border-exosignal-cyan/40 shadow-neon-cyan'

@@ -96,6 +96,27 @@ describe('Navbar: links and the active page', () => {
       )
     );
   });
+
+  it('tells assistive technology which link is the current page, and only that one', () => {
+    renderAt('/explorer');
+    expect(desktopNav().getByRole('link', { name: 'Explorer' })).toHaveAttribute(
+      'aria-current',
+      'page'
+    );
+    NAV.filter(([label]) => label !== 'Explorer').forEach(([label]) =>
+      expect(desktopNav().getByRole('link', { name: label })).not.toHaveAttribute('aria-current')
+    );
+  });
+
+  it('sets aria-current on no link for a page outside the navigation, nested pages included', () => {
+    ['/favorites', '/planet/SYN-1%20b'].forEach((path) => {
+      const { unmount } = renderAt(path);
+      NAV.forEach(([label]) =>
+        expect(desktopNav().getByRole('link', { name: label })).not.toHaveAttribute('aria-current')
+      );
+      unmount();
+    });
+  });
 });
 
 describe('Navbar: the watchlist', () => {
@@ -163,6 +184,20 @@ describe('Navbar: the mobile menu', () => {
     openMenu();
     expect(drawer().getByRole('link', { name: /Analytics$/ })).toHaveClass('text-exosignal-cyan');
     expect(drawer().getByRole('link', { name: /Compare$/ })).not.toHaveClass('text-exosignal-cyan');
+  });
+
+  it('sets aria-current="page" on the current page in the drawer, and only there', () => {
+    renderAt('/analytics');
+    openMenu();
+    expect(drawer().getByRole('link', { name: /Analytics$/ })).toHaveAttribute(
+      'aria-current',
+      'page'
+    );
+    NAV.filter(([label]) => label !== 'Analytics').forEach(([label]) =>
+      expect(drawer().getByRole('link', { name: new RegExp(`${label}$`) })).not.toHaveAttribute(
+        'aria-current'
+      )
+    );
   });
 
   it('closes when a page is chosen', () => {
