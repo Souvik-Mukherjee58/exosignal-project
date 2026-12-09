@@ -7,7 +7,7 @@ Nothing here has been deployed yet; follow the steps in order and record the URL
 
 - Install `flyctl` and run `fly auth login`. Fly bills machine time; check current pricing on fly.io before
   deploying. `backend/fly.toml` sets `min_machines_running = 0` (no cost while idle, but a cold start on the
-  first request). While you are job-hunting, consider `1` so the first click is fast.
+  first request). Set it to `1` to avoid cold starts when low first-request latency matters.
 - A Vercel account connected to your GitHub repository.
 - The artifact `backend/artifacts/<active_version>/planets.parquet` is stored with Git LFS. Run
   `git lfs pull` locally and check `ls -l backend/artifacts/*/planets.parquet` shows megabytes, not a
