@@ -29,7 +29,6 @@ Transactions (docs/adr/0008-registry-transactions.md):
 import datetime
 import json
 import logging
-import platform
 import uuid
 from pathlib import Path
 from typing import Any, Dict, Optional
@@ -37,6 +36,7 @@ from typing import Any, Dict, Optional
 from filelock import FileLock
 
 from app.ml.promotion_checks import check_promotable, refuse_missing_files
+from app.ml.registry_entries import build_entry
 from app.ml.registry_io import WriteOutcome, atomic_write_text
 from app.ml.registry_reads import ENTRY_FILE, LOCK_FILE, POINTER_FILE, REGISTRY_FILE, VERSION_PATTERN, RegistryReader
 
@@ -109,31 +109,9 @@ class ModelRegistry(RegistryReader):
         parquet_file = Path(parquet_path)
         refuse_missing_files(version, {"model": model_file, "parquet": parquet_file})  # F1, before any write
 
-        entry = {
-            "version": version,
-            "registered_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
-            "status": "registered",
-            "artifacts": {
-                "model": {
-                    "path": str(model_file),
-                    "sha256": self._compute_checksum(model_file),
-                    "size_bytes": model_file.stat().st_size,
-                },
-                "parquet": {
-                    "path": str(parquet_file),
-                    "sha256": self._compute_checksum(parquet_file),
-                    "size_bytes": parquet_file.stat().st_size,
-                },
-            },
-            "training": training_config,
-            "evaluation": evaluation_metrics,
-            "dataset": dataset_stats or {},
-            "environment": {
-                "python_version": platform.python_version(),
-                "platform": platform.system(),  # no host name or exact build: the entry is committed
-            },
-            "notes": notes,
-        }
+        entry = build_entry(
+            version, model_file, parquet_file, training_config, evaluation_metrics, dataset_stats, notes
+        )
 
         with self._lock():
             self._recover_locked()
