@@ -13,7 +13,7 @@ from typing import Any, Dict, Iterable, Mapping, Tuple
 
 from app.config import settings
 from app.integrity import parse_sha256, verify_file
-from app.ml.model_registry import ENTRY_FILE, POINTER_FILE, VERSION_PATTERN
+from app.ml.registry_reads import ENTRY_FILE, POINTER_FILE, VERSION_PATTERN
 
 # Everything the served app needs from a version directory. The engine alone needs only the catalog.
 REQUIRED_FILES = ("planets.parquet", "ltr_model.joblib")
@@ -147,7 +147,17 @@ def resolve_active_artifact(artifacts_dir: Path, require: Iterable[str] = REQUIR
     """
     _refuse_removed_variable()
     artifacts_dir = Path(artifacts_dir)
-    version = _read_pointer(artifacts_dir)
+    return resolve_artifact_version(artifacts_dir, _read_pointer(artifacts_dir), require)
+
+
+def resolve_artifact_version(
+    artifacts_dir: Path, version: str, require: Iterable[str] = REQUIRED_FILES
+) -> ActiveArtifact:
+    """The version `version` in `artifacts_dir`, with the same checks as the pointer's version gets at startup.
+
+    Promotion runs it on a candidate before switching the pointer (docs/design/d2-safe-promotion.md, F2).
+    """
+    artifacts_dir = Path(artifacts_dir)
     version_dir = _version_directory(artifacts_dir, version)
     hashes, problems = _recorded_pickle_hashes(version, version_dir)
     artifact = ActiveArtifact(version=version, version_dir=version_dir, pickle_sha256=hashes, pickle_problems=problems)

@@ -4,6 +4,7 @@ as a stack, compare-and-swap, recovery of the history, and the registry CLI.
 Every registry here lives in tmp_path; nothing writes under the committed backend/artifacts.
 """
 
+import json
 from pathlib import Path
 from typing import List, Tuple
 
@@ -75,3 +76,30 @@ def test_register_refuses_a_missing_parquet_file(registry) -> None:
     with pytest.raises(promotion_checks.RegistrationRefused, match="planets.parquet"):
         _register(reg, artifacts, "v_new")
     assert not (artifacts / "v_new" / "registry_entry.json").exists()
+
+
+# ── F2: checks before any write ──────────────────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("name", ["ltr_model.joblib", "planets.parquet"])
+def test_promote_refuses_a_file_whose_hash_changed(registry, name) -> None:
+    # The design doc's headline symptom: before D2 this promotion succeeded and serving refused it at startup.
+    reg, artifacts = registry
+    _corrupt(artifacts, B, name)
+    with pytest.raises(promotion_checks.PromotionRefused, match="SHA-256"):
+        reg.promote(B)
+    assert _pointer(artifacts) == G
+    assert _history_lines(artifacts) == []
+    assert json.loads((artifacts / "registry.json").read_text()).get("pending") is None
+
+
+@pytest.mark.parametrize("bad", [None, "XYZ", "A" * 64])
+def test_promote_refuses_a_malformed_hash(registry, bad) -> None:
+    reg, artifacts = registry
+    entry_path = artifacts / B / "registry_entry.json"
+    entry = json.loads(entry_path.read_text())
+    entry["artifacts"]["model"]["sha256"] = bad
+    entry_path.write_text(json.dumps(entry))
+    with pytest.raises(promotion_checks.PromotionRefused):
+        reg.promote(B)
+    assert _pointer(artifacts) == G

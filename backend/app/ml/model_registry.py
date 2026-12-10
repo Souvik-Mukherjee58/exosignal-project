@@ -36,7 +36,7 @@ from typing import Any, Dict, Optional
 
 from filelock import FileLock
 
-from app.ml.promotion_checks import refuse_missing_files
+from app.ml.promotion_checks import check_promotable, refuse_missing_files
 from app.ml.registry_io import WriteOutcome, atomic_write_text
 from app.ml.registry_reads import ENTRY_FILE, LOCK_FILE, POINTER_FILE, REGISTRY_FILE, VERSION_PATTERN, RegistryReader
 
@@ -179,8 +179,10 @@ class ModelRegistry(RegistryReader):
     def _promote_locked(self, version: str, reason: str) -> None:
         self._recover_locked()
         registry = self._load_registry()
-        if self._committed_entry(version) is None:
+        entry = self._committed_entry(version)
+        if entry is None:
             raise ValueError(f"Version '{version}' is not registered in the model registry")
+        check_promotable(self.artifacts_dir, version, entry)  # under the lock, before any write (design doc, P0)
 
         previous = self._read_pointer()
         txn: Dict[str, Any] = {
