@@ -40,7 +40,7 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install pip==26.3
-          pip install --require-hashes -r requirements-dev.txt
+          python -m pip install --require-hashes -r requirements-dev.txt
 
       - name: Lint with Ruff
         run: ruff check app tests
@@ -91,7 +91,7 @@ jobs:
         # requirements-dev.txt: this job runs pytest, which is not a runtime requirement
         run: |
           python -m pip install pip==26.3
-          pip install --require-hashes -r requirements-dev.txt
+          python -m pip install --require-hashes -r requirements-dev.txt
 
       - name: Execute build pipeline on small fixture and validate evaluation report schema
         run: |
@@ -230,7 +230,7 @@ jobs:
         working-directory: backend
         run: |
           python -m pip install pip==26.3
-          pip install --require-hashes -r requirements-dev-win.txt
+          python -m pip install --require-hashes -r requirements-dev-win.txt
 
       - name: Provenance tests and catalog reproduction
         working-directory: backend

@@ -31,3 +31,24 @@ def test_the_pin_finder_sees_an_unpinned_upgrade() -> None:
     assert _pip_installs("  run: |\n    python -m pip install --upgrade pip\n    pip install pip-audit==1\n") == [
         "python -m pip install --upgrade pip"
     ]
+
+
+def _lock_installs(text: str) -> list[tuple[str, str]]:
+    """(command, lock file) for every `pip install ... -r <file>` line."""
+    found = []
+    for line in text.splitlines():
+        match = re.search(r"pip install\b.*\s-r\s+(\S+)", line)
+        if match:
+            found.append((line.strip(), match.group(1)))
+    return found
+
+
+def test_a_lock_that_pins_pip_itself_is_installed_through_python_m_pip() -> None:
+    # The dev locks pin pip (pip-audit -> pip-api -> pip). On Windows, pip.exe refuses to replace itself
+    # ("ERROR: To modify pip, please run the following command: ... -m pip install ..."), so those installs
+    # must start pip as `python -m pip`.
+    backend = CI.parents[2] / "backend"
+    installs = _lock_installs(CI.read_text(encoding="utf-8"))
+    pinning = [(command, lock) for command, lock in installs if re.search(r"(?m)^pip==", (backend / lock).read_text())]
+    assert {lock for _, lock in pinning} == {"requirements-dev.txt", "requirements-dev-win.txt"}
+    assert [command for command, _ in pinning if not command.startswith("python -m pip install")] == []
