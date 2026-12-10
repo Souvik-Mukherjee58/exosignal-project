@@ -243,9 +243,11 @@ def test_a_registered_and_promoted_version_is_accepted_by_the_resolver(tmp_path:
 def test_a_promoted_version_without_hashes_cannot_be_served(tmp_path: Path) -> None:
     artifacts = tmp_path / "artifacts"
     _version(artifacts, "v3_synthetic")
-    registry = ModelRegistry(artifacts_dir=str(artifacts))
-    registry.register_version("v3_synthetic", "m", "p", {}, {})  # no such files: the registry records sha256 None
-    registry.promote("v3_synthetic")  # promotion does not check hashes (ADR 0010, later work)
+    # The registry now refuses to record such an entry (docs/design/d2-safe-promotion.md, F1/F2), so it is written
+    # by hand, as an old or hand-edited deployment could hold it: serving must still refuse it.
+    entry = {"version": "v3_synthetic", "artifacts": {"model": {"sha256": None}, "parquet": {"sha256": None}}}
+    (artifacts / "v3_synthetic" / "registry_entry.json").write_text(json.dumps(entry), encoding="utf-8")
+    (artifacts / "active_version.txt").write_text("v3_synthetic", encoding="utf-8")
     with pytest.raises(ArtifactResolutionError) as caught:
         resolve_active_artifact(artifacts)
     assert str(caught.value) == (

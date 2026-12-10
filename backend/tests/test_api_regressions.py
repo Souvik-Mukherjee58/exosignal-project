@@ -229,7 +229,10 @@ def test_version_names_cannot_leave_the_artifacts_directory(clean_clone, version
 
 def test_new_registry_entries_do_not_record_the_host_name(tmp_path):
     (tmp_path / "v9").mkdir()  # a version is registered into its own artifact directory (docs/adr/0008)
-    entry = ModelRegistry(artifacts_dir=str(tmp_path)).register_version("v9", "m", "p", {}, {})
+    model, parquet = tmp_path / "v9" / "ltr_model.joblib", tmp_path / "v9" / "planets.parquet"
+    model.write_bytes(b"SYNTHETIC TEST DATA")  # registration refuses missing files (docs/design/d2-safe-promotion.md)
+    parquet.write_bytes(b"SYNTHETIC TEST DATA")
+    entry = ModelRegistry(artifacts_dir=str(tmp_path)).register_version("v9", str(model), str(parquet), {}, {})
     assert "hostname" not in entry["environment"]
 
 

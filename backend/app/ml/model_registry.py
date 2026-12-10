@@ -36,6 +36,7 @@ from typing import Any, Dict, Optional
 
 from filelock import FileLock
 
+from app.ml.promotion_checks import refuse_missing_files
 from app.ml.registry_io import WriteOutcome, atomic_write_text
 from app.ml.registry_reads import ENTRY_FILE, LOCK_FILE, POINTER_FILE, REGISTRY_FILE, VERSION_PATTERN, RegistryReader
 
@@ -106,6 +107,7 @@ class ModelRegistry(RegistryReader):
 
         model_file = Path(model_path)
         parquet_file = Path(parquet_path)
+        refuse_missing_files(version, {"model": model_file, "parquet": parquet_file})  # F1, before any write
 
         entry = {
             "version": version,
@@ -114,13 +116,13 @@ class ModelRegistry(RegistryReader):
             "artifacts": {
                 "model": {
                     "path": str(model_file),
-                    "sha256": self._compute_checksum(model_file) if model_file.exists() else None,
-                    "size_bytes": model_file.stat().st_size if model_file.exists() else None,
+                    "sha256": self._compute_checksum(model_file),
+                    "size_bytes": model_file.stat().st_size,
                 },
                 "parquet": {
                     "path": str(parquet_file),
-                    "sha256": self._compute_checksum(parquet_file) if parquet_file.exists() else None,
-                    "size_bytes": parquet_file.stat().st_size if parquet_file.exists() else None,
+                    "sha256": self._compute_checksum(parquet_file),
+                    "size_bytes": parquet_file.stat().st_size,
                 },
             },
             "training": training_config,

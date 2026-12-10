@@ -110,7 +110,9 @@ def test_the_pointer_is_written_by_the_registry_without_a_newline_and_resolves(t
     artifacts = make_artifacts(tmp_path, versions=("v1", "v2"), pointer="v1")
     registry = ModelRegistry(artifacts_dir=str(artifacts))
     for version in ("v1", "v2"):
-        registry.register_version(version, str(artifacts / version / "ltr_model.joblib"), "p", {}, {})
+        registry.register_version(
+            version, str(artifacts / version / "ltr_model.joblib"), str(artifacts / version / "planets.parquet"), {}, {}
+        )
     registry.promote("v2")
     assert (artifacts / POINTER_FILE).read_bytes() == b"v2"
     assert resolve_active_artifact(artifacts).version == "v2"
@@ -400,7 +402,10 @@ def test_a_promotion_after_startup_does_not_change_what_the_explainer_serves(
 ) -> None:
     artifacts = real_artifacts(tmp_path, versions=(COMMITTED_VERSION, "v2_synthetic"), pointer=COMMITTED_VERSION)
     registry = ModelRegistry(artifacts_dir=str(artifacts))
-    registry.register_version("v2_synthetic", "m", "p", {}, {})
+    version_dir = artifacts / "v2_synthetic"
+    registry.register_version(
+        "v2_synthetic", str(version_dir / "ltr_model.joblib"), str(version_dir / "planets.parquet"), {}, {}
+    )
     serve(monkeypatch, artifacts)
     with TestClient(app) as client:
         monkeypatch.setattr(SHAPExplainer, "_instance", None)  # as if the explainer loaded lazily, at first use
