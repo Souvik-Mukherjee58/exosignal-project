@@ -48,8 +48,13 @@ Changes to the following paths are strictly guarded and will trigger CI failure 
 - `backend/requirements.in` and `backend/requirements-dev.in` list the top-level packages; edit only these.
 - `backend/requirements.txt` and `backend/requirements-dev.txt` are generated from them, with every version pinned and hashed. CI's Linux jobs and the Docker image install them with `pip install --require-hashes`; CI's Windows job installs `requirements-dev-win.txt`.
 - Generated on Linux and Python 3.11 by the lock workflow; never compile locally on another platform and commit the result.
-- To update: change the `.in` file and push it. Run the **Compile Python lock files** workflow (`gh workflow run lock.yml`), then download its artifacts with `gh run download <run-id>`. Review the diff and commit the generated files.
-- On Windows, install `backend/requirements-dev-win.txt` instead: `pip install --require-hashes -r requirements-dev-win.txt`. The Linux files pin uvloop, which does not install on Windows. The same workflow generates the Windows file from the same `.in` files.
+- To update: push the `.in` change alone to a temporary `tmp/` branch and run the **Compile Python lock files** workflow on it (`gh workflow run lock.yml --ref tmp/<name>`), then download its artifacts with `gh run download <run-id>`. Review the diff (no already-locked package may change version unless that is the point of the change), then commit the `.in` file and the generated files together in one commit on main, and delete the branch. The `.in` files and the locks never disagree on main.
+- On Windows, install `backend/requirements-dev-win.txt` instead: `python -m pip install --require-hashes -r requirements-dev-win.txt`. The Linux files pin uvloop, which does not install on Windows. The same workflow generates the Windows file from the same `.in` files. Use `python -m pip`, not `pip`: the dev locks pin pip itself, and on Windows `pip.exe` refuses to replace itself.
+
+## Dependency audits
+
+- CI fails on any known vulnerability in the hashed Python locks (`pip-audit`) and on any high or critical advisory in `frontend/package-lock.json` (`npm audit --audit-level=high`).
+- There is no ignore list. Fix an advisory by upgrading to, or for a transitive npm package pinning an exact `overrides` entry at, the first version that fixes it. An advisory with no fixed version goes to the decision log, and CI stays red until it is decided.
 
 ## Known local issues
 
