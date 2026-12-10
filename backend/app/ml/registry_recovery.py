@@ -26,12 +26,16 @@ def remove_orphaned_temporary_files(registry: "ModelRegistry") -> None:
 def recover_locked(registry: "ModelRegistry") -> None:
     """Resolve an interrupted promotion from the pointer that is actually on disk."""
     remove_orphaned_temporary_files(registry)
+    removed = registry._history().repair_torn_tail()  # a crash during a history append (design doc, R2)
+    if removed:
+        logger.warning("Recovery: removed a partial last history line (%d bytes)", removed)
     pending = registry._load_registry().get("pending")
     if not pending:
         return
     pointer = registry._read_pointer()
     if pointer == pending.get("to_version"):
         logger.warning("Recovery: completing promotion %s to %s", pending.get("txn_id"), pointer)
+        registry._record_locked(pending)
         registry._finalize_locked(pending)
     elif pointer == pending.get("from_version"):
         logger.warning("Recovery: aborting promotion %s; the pointer still names %s", pending.get("txn_id"), pointer)

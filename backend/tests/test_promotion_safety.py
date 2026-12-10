@@ -10,7 +10,7 @@ from typing import List, Tuple
 
 import pytest
 
-from app.ml import promotion_checks
+from app.ml import promotion_checks, promotion_history
 from app.ml.model_registry import ModelRegistry
 
 G, A, B, C = "v_genesis", "v_a", "v_b", "v_c"
@@ -103,3 +103,177 @@ def test_promote_refuses_a_malformed_hash(registry, bad) -> None:
     with pytest.raises(promotion_checks.PromotionRefused):
         reg.promote(B)
     assert _pointer(artifacts) == G
+
+
+def test_rollback_refuses_a_target_that_fails_its_hashes(registry) -> None:
+    reg, artifacts = registry
+    reg.promote(A)
+    reg.promote(B)
+    _corrupt(artifacts, A)
+    with pytest.raises(promotion_checks.PromotionRefused, match="SHA-256"):
+        reg.rollback()
+    assert _pointer(artifacts) == B
+    assert [json.loads(line)["action"] for line in _history_lines(artifacts)] == ["genesis", "promote", "promote"]
+
+
+def test_promoting_the_active_version_again_writes_no_record(registry) -> None:
+    reg, artifacts = registry
+    reg.promote(A)
+    reg.promote(A)
+    assert [json.loads(line)["action"] for line in _history_lines(artifacts)] == ["genesis", "promote"]
+
+
+# ── F3: the hash-chained history ─────────────────────────────────────────────────────────────────────
+
+
+def test_the_first_promote_writes_genesis_then_its_record_chained(registry) -> None:
+    reg, artifacts = registry
+    reg.promote(A, reason="first", actor="tester")
+    first, second = [json.loads(line) for line in _history_lines(artifacts)]
+    assert (first["seq"], first["action"], first["version"], first["previous"]) == (1, "genesis", G, None)
+    assert (second["seq"], second["action"], second["version"], second["previous"]) == (2, "promote", A, G)
+    assert (second["actor"], second["reason"]) == ("tester", "first")
+    assert first["prev_hash"] == "0" * 64
+    assert second["prev_hash"] == first["hash"]
+    entry = json.loads((artifacts / A / "registry_entry.json").read_text())
+    assert second["model_sha256"] == entry["artifacts"]["model"]["sha256"]
+    assert second["parquet_sha256"] == entry["artifacts"]["parquet"]["sha256"]
+
+
+def test_reads_never_write_the_history(registry) -> None:
+    reg, artifacts = registry
+    reg.list_versions()
+    reg.get_active_version()
+    reg.verify_history()
+    assert not (artifacts / "promotion_history.jsonl").exists()
+
+
+def test_history_init_writes_the_genesis_record_once(registry) -> None:
+    reg, artifacts = registry
+    reg.init_history()
+    reg.init_history()
+    assert [json.loads(line)["action"] for line in _history_lines(artifacts)] == ["genesis"]
+
+
+def test_verify_passes_after_promotions_and_rollbacks(registry) -> None:
+    reg, _ = registry
+    reg.promote(A)
+    reg.promote(B)
+    reg.rollback()
+    report = reg.verify_history()
+    assert report.ok, report.problem
+
+
+def test_verify_reports_the_first_broken_line(registry) -> None:
+    reg, artifacts = registry
+    reg.promote(A)
+    reg.promote(B)
+    path = artifacts / "promotion_history.jsonl"
+    lines = path.read_text(encoding="utf-8").splitlines()
+    record = json.loads(lines[1])
+    record["reason"] = "edited by hand"
+    lines[1] = json.dumps(record, sort_keys=True)
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    report = reg.verify_history()
+    assert not report.ok
+    assert report.first_bad_seq == 2
+
+
+def test_verify_flags_reordered_lines(registry) -> None:
+    reg, artifacts = registry
+    reg.promote(A)
+    reg.promote(B)
+    path = artifacts / "promotion_history.jsonl"
+    lines = path.read_text(encoding="utf-8").splitlines()
+    path.write_text("\n".join([lines[0], lines[2], lines[1]]) + "\n", encoding="utf-8")
+    assert not reg.verify_history().ok
+
+
+def test_verify_flags_a_history_out_of_sync_with_the_pointer(registry) -> None:
+    reg, artifacts = registry
+    reg.promote(A)
+    (artifacts / "active_version.txt").write_text(C)  # changed outside the registry
+    report = reg.verify_history()
+    assert not report.ok
+    assert "pointer" in report.problem
+
+
+def test_verify_flags_a_deleted_history(registry) -> None:
+    reg, artifacts = registry
+    reg.promote(A)
+    (artifacts / "promotion_history.jsonl").unlink()
+    report = reg.verify_history()
+    assert not report.ok
+    assert "missing" in report.problem
+
+
+def test_verify_accepts_a_deployment_that_never_promoted(registry) -> None:
+    reg, _ = registry
+    assert reg.verify_history().ok
+
+
+def test_verify_flags_a_changed_file_of_the_active_version(registry) -> None:
+    reg, artifacts = registry
+    reg.promote(A)
+    _corrupt(artifacts, A, "planets.parquet")
+    report = reg.verify_history()
+    assert not report.ok
+    assert "SHA-256" in report.problem
+
+
+def test_mutations_refuse_while_the_chain_is_broken(registry) -> None:
+    # Decision D2-Q2 (pending): refusing is the safer default until it is decided.
+    reg, artifacts = registry
+    reg.promote(A)
+    path = artifacts / "promotion_history.jsonl"
+    path.write_text(path.read_text(encoding="utf-8").replace('"promote"', '"rollback"'), encoding="utf-8")
+    with pytest.raises(promotion_history.HistoryBroken):
+        reg.promote(B)
+    assert _pointer(artifacts) == A
+
+
+# ── F7: recovery of the history ──────────────────────────────────────────────────────────────────────
+
+
+def test_a_torn_last_line_is_repaired_by_recovery(registry) -> None:
+    reg, artifacts = registry
+    reg.promote(A)
+    path = artifacts / "promotion_history.jsonl"
+    with open(path, "ab") as handle:
+        handle.write(b'{"seq": 3, "action": "prom')  # a crash in the middle of an append
+    reg.recover()
+    assert path.read_bytes().endswith(b"\n")
+    assert len(_history_lines(artifacts)) == 2
+    assert reg.verify_history().ok
+
+
+def test_a_complete_but_tampered_line_is_never_truncated(registry) -> None:
+    reg, artifacts = registry
+    reg.promote(A)
+    path = artifacts / "promotion_history.jsonl"
+    path.write_text(path.read_text(encoding="utf-8").replace(f'"{A}"', '"v_x"', 1), encoding="utf-8")
+    before = path.read_bytes()
+    reg.recover()
+    assert path.read_bytes() == before
+
+
+def test_a_failed_append_is_completed_by_recovery(registry, monkeypatch) -> None:
+    reg, artifacts = registry
+    real_append = ModelRegistry._append_history_locked
+    failed = {"done": False}
+
+    def append_fails_once(self, record):
+        if record["action"] == "promote" and not failed["done"]:
+            failed["done"] = True
+            raise OSError("No space left on device")
+        real_append(self, record)
+
+    monkeypatch.setattr(ModelRegistry, "_append_history_locked", append_fails_once)
+    reg.promote(A)  # live: the pointer switched before the append
+    assert _pointer(artifacts) == A
+    assert [json.loads(line)["action"] for line in _history_lines(artifacts)] == ["genesis"]
+    reg.recover()
+    assert [json.loads(line)["action"] for line in _history_lines(artifacts)] == ["genesis", "promote"]
+    reg.recover()
+    assert len(_history_lines(artifacts)) == 2
+    assert reg.verify_history().ok

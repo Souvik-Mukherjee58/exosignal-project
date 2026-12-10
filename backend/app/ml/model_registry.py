@@ -31,11 +31,20 @@ import json
 import logging
 import uuid
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from filelock import FileLock
 
 from app.ml.promotion_checks import check_promotable, refuse_missing_files
+from app.ml.promotion_history import (
+    HISTORY_FILE,
+    HistoryBroken,
+    HistoryReport,
+    PromotionHistory,
+    genesis_record,
+    record_from_txn,
+    verify_history,
+)
 from app.ml.registry_entries import build_entry
 from app.ml.registry_io import WriteOutcome, atomic_write_text
 from app.ml.registry_reads import ENTRY_FILE, LOCK_FILE, VERSION_PATTERN, RegistryReader
@@ -74,6 +83,40 @@ class ModelRegistry(RegistryReader):
     def _lock(self) -> FileLock:
         self.artifacts_dir.mkdir(parents=True, exist_ok=True)
         return FileLock(str(self.artifacts_dir / LOCK_FILE), timeout=self.lock_timeout)
+
+    # ── the promotion history (docs/design/d2-safe-promotion.md) ──────────────────────────────────────────
+
+    def _history(self) -> PromotionHistory:
+        return PromotionHistory(self.artifacts_dir / HISTORY_FILE)
+
+    def _append_history_locked(self, record: Dict[str, Any]) -> None:
+        """Append one record (a seam for the crash tests). The caller holds the lock."""
+        self._history().append(record)
+
+    def history_records(self) -> List[Dict[str, Any]]:
+        """The complete history records, oldest first (read-only)."""
+        return self._history().records()
+
+    def verify_history(self) -> HistoryReport:
+        """Read-only: the chain, its agreement with the pointer, and the active version's files against its record."""
+        index, pointer = self._load_registry(), self._read_pointer()
+        return verify_history(self._history(), index, pointer, self._committed_entry, self.artifacts_dir)
+
+    def init_history(self, actor: str = "") -> None:
+        """Write the genesis record from the current pointer, if the history is empty (`registry init`)."""
+        with self._lock():
+            self._recover_locked()
+            if self._start_history_locked(self._read_pointer(), actor):
+                registry = self._load_registry()
+                registry["history_chain"] = True  # from now on a missing history file is an error (verify)
+                self._write_registry(registry)
+
+    def _start_history_locked(self, pointer: Optional[str], actor: str) -> bool:
+        """Write the genesis record if the history is empty and a pointer exists; True if it did."""
+        if self._history().exists() or not pointer:
+            return False
+        self._append_history_locked(genesis_record(pointer, self._committed_entry(pointer), actor))
+        return True
 
     # ── mutations ──────────────────────────────────────────────────────────────────────────────────────
 
@@ -123,7 +166,7 @@ class ModelRegistry(RegistryReader):
             self._write_registry(registry)  # a crash before this leaves a visible version the index lacks: harmless
         return entry
 
-    def promote(self, version: str, reason: str = "") -> None:
+    def promote(self, version: str, reason: str = "", actor: str = "") -> None:
         """
         Promote a registered version to active production status.
 
@@ -131,9 +174,9 @@ class ModelRegistry(RegistryReader):
         commit changes nothing; after it the promotion is live, and an incomplete record is completed by recovery.
         """
         with self._lock():
-            self._promote_locked(version, reason)
+            self._promote_locked(version, reason, actor=actor)
 
-    def rollback(self, reason: str = "") -> Optional[str]:
+    def rollback(self, reason: str = "", actor: str = "") -> Optional[str]:
         """
         Rollback to the previously active version.
 
@@ -146,7 +189,7 @@ class ModelRegistry(RegistryReader):
                 return None
             previous = history[-1].get("from_version")
             if previous and self._committed_entry(str(previous)) is not None:
-                self._promote_locked(str(previous), reason=f"ROLLBACK: {reason}")
+                self._promote_locked(str(previous), reason=f"ROLLBACK: {reason}", action="rollback", actor=actor)
                 return str(previous)
             return None
 
@@ -155,25 +198,34 @@ class ModelRegistry(RegistryReader):
         with self._lock():
             self._recover_locked()
 
-    def _promote_locked(self, version: str, reason: str) -> None:
+    def _promote_locked(self, version: str, reason: str, action: str = "promote", actor: str = "") -> None:
         self._recover_locked()
-        registry = self._load_registry()
         entry = self._committed_entry(version)
         if entry is None:
             raise ValueError(f"Version '{version}' is not registered in the model registry")
         check_promotable(self.artifacts_dir, version, entry)  # under the lock, before any write (design doc, P0)
+        report = self._history().check_chain()
+        if not report.ok:
+            raise HistoryBroken(f"the promotion history does not verify: {report.problem}")
 
         previous = self._read_pointer()
+        self._start_history_locked(previous, actor)  # P1: genesis, only on the first promotion of a deployment
+        registry = self._load_registry()
         txn: Dict[str, Any] = {
             "txn_id": uuid.uuid4().hex,
             "timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat(),
             "from_version": previous,
             "to_version": version,
             "reason": reason,
+            "action": action,
+            "actor": actor,
+            "hashes": {role: entry["artifacts"][role]["sha256"] for role in ("model", "parquet")},
         }
 
-        # Step 2, intent. If it raises, registry.json does not hold it: nothing has changed.
+        # Step 2, intent. If it raises, registry.json does not hold it: nothing has changed. It also marks the
+        # registry as keeping a history, so that a missing history file is reported by verify.
         registry["pending"] = txn
+        registry["history_chain"] = True
         if self._write_registry(registry) is WriteOutcome.UNSYNCED:
             # The intent is on disk but may not be durable: do not switch the pointer on top of it.
             self._clear_pending(txn["txn_id"])
@@ -205,11 +257,19 @@ class ModelRegistry(RegistryReader):
             )
             return
 
-        # Step 4, finalise. The promotion is live, so a failure here is not a failed promotion.
+        # Step 4, the history record (P4); step 5, finalise (P5). The promotion is live, so a failure in either is
+        # not a failed promotion: recovery appends the record and finalises.
         try:
+            self._record_locked(txn)
             self._finalize_locked(txn)
         except Exception:  # noqa: BLE001 - logged; the promotion is live and recovery completes its record
             logger.warning("Promoted %s; its registry record will be completed by recovery", version, exc_info=True)
+
+    def _record_locked(self, txn: Dict[str, Any]) -> None:
+        """Append the history record of a committed transaction once (keyed by txn_id); re-promoting the active
+        version changes nothing, so it gets none."""
+        if txn.get("from_version") != txn["to_version"] and not self._history().has_txn(txn["txn_id"]):
+            self._append_history_locked(record_from_txn(txn))
 
     def _finalize_locked(self, txn: Dict[str, Any]) -> None:
         """Record a committed promotion. Idempotent: a txn_id already in the history is not added again."""
