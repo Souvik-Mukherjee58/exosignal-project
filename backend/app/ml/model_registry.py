@@ -38,7 +38,8 @@ from filelock import FileLock
 from app.ml.promotion_checks import check_promotable, refuse_missing_files
 from app.ml.registry_entries import build_entry
 from app.ml.registry_io import WriteOutcome, atomic_write_text
-from app.ml.registry_reads import ENTRY_FILE, LOCK_FILE, POINTER_FILE, REGISTRY_FILE, VERSION_PATTERN, RegistryReader
+from app.ml.registry_reads import ENTRY_FILE, LOCK_FILE, VERSION_PATTERN, RegistryReader
+from app.ml.registry_recovery import recover_locked
 
 logger = logging.getLogger(__name__)
 
@@ -235,34 +236,5 @@ class ModelRegistry(RegistryReader):
             self._write_registry(registry)
 
     def _recover_locked(self) -> None:
-        """Resolve an interrupted promotion from the pointer that is actually on disk."""
-        self._remove_orphaned_temporary_files()
-        registry = self._load_registry()
-        pending = registry.get("pending")
-        if not pending:
-            return
-        pointer = self._read_pointer()
-        if pointer == pending.get("to_version"):
-            logger.warning("Recovery: completing promotion %s to %s", pending.get("txn_id"), pointer)
-            self._finalize_locked(pending)
-        elif pointer == pending.get("from_version"):
-            logger.warning(
-                "Recovery: aborting promotion %s; the pointer still names %s", pending.get("txn_id"), pointer
-            )
-            self._clear_pending(pending["txn_id"])
-        else:
-            logger.error(
-                "Recovery: the pointer names %r, neither side of promotion %s (%r -> %r); the pointer wins",
-                pointer,
-                pending.get("txn_id"),
-                pending.get("from_version"),
-                pending.get("to_version"),
-            )
-            self._clear_pending(pending["txn_id"])
-
-    def _remove_orphaned_temporary_files(self) -> None:
-        """Delete temporary files of writers that crashed. Safe: the caller holds the lock."""
-        for pattern in (f"{REGISTRY_FILE}.*.tmp", f"{POINTER_FILE}.*.tmp", f"*/{ENTRY_FILE}.*.tmp"):
-            for orphan in self.artifacts_dir.glob(pattern):
-                logger.warning("Removing orphaned temporary file %s", orphan.name)
-                orphan.unlink(missing_ok=True)
+        """Resolve an interrupted promotion from the pointer that is actually on disk (app/ml/registry_recovery.py)."""
+        recover_locked(self)

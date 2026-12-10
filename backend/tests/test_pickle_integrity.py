@@ -24,7 +24,8 @@ from app.artifacts import ArtifactResolutionError, resolve_active_artifact
 from app.integrity import ArtifactIntegrityError, load_verified, sha256_file
 from app.ml.anomaly_detection import AnomalyDetector
 from app.ml.ltr_model import PriorityRanker
-from app.ml.model_registry import POINTER_FILE, ModelRegistry
+from app.ml.model_registry import ModelRegistry
+from app.ml.registry_reads import POINTER_FILE
 
 BACKEND = Path(__file__).resolve().parent.parent
 REPO = BACKEND.parent

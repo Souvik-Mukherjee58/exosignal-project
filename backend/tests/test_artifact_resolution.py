@@ -30,7 +30,8 @@ from app.config import settings as app_settings
 from app.main import app
 from app.ml.explainability import SHAPExplainer
 from app.ml.ltr_model import PriorityRanker
-from app.ml.model_registry import POINTER_FILE, ModelRegistry
+from app.ml.model_registry import ModelRegistry
+from app.ml.registry_reads import POINTER_FILE
 from app.services.query_engine import CatalogQueryEngine
 
 BACKEND = Path(__file__).resolve().parent.parent
