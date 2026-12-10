@@ -39,7 +39,7 @@ jobs:
 
       - name: Install dependencies
         run: |
-          python -m pip install pip==26.3
+          python -m pip install pip==26.3.1
           python -m pip install --require-hashes -r requirements-dev.txt
 
       - name: Audit the hashed Python locks (fails on any known vulnerability; no ignore list)
@@ -93,7 +93,7 @@ jobs:
       - name: Install dependencies
         # requirements-dev.txt: this job runs pytest, which is not a runtime requirement
         run: |
-          python -m pip install pip==26.3
+          python -m pip install pip==26.3.1
           python -m pip install --require-hashes -r requirements-dev.txt
 
       - name: Execute build pipeline on small fixture and validate evaluation report schema
@@ -125,7 +125,7 @@ jobs:
 
       - name: Install dependencies
         run: |
-          python -m pip install pip==26.3
+          python -m pip install pip==26.3.1
           pip install --require-hashes -r requirements.txt
 
       - name: Run ML ranking benchmark gate
@@ -165,7 +165,7 @@ jobs:
 
       - name: Install dependencies
         run: |
-          python -m pip install pip==26.3
+          python -m pip install pip==26.3.1
           pip install --require-hashes -r requirements.txt
 
       - name: Verify checksums and reproduce the catalog from its sources
@@ -232,7 +232,7 @@ jobs:
       - name: Install dependencies
         working-directory: backend
         run: |
-          python -m pip install pip==26.3
+          python -m pip install pip==26.3.1
           python -m pip install --require-hashes -r requirements-dev-win.txt
 
       - name: Provenance tests and catalog reproduction

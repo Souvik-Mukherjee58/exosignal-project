@@ -1,16 +1,26 @@
 """CI installs one pinned pip version, never "whatever is newest".
 
 `python -m pip install --upgrade pip` pulls a new pip the day one is released, so the same commit could install its
-locked dependencies with a different resolver tomorrow. The pin is the version a CI log showed being used
-(run 48411852744: "Requirement already satisfied: pip ... (26.3)" on Linux and Windows).
+locked dependencies with a different resolver tomorrow. The pin is the pip version the dev locks already hold (pip-audit
+-> pip-api -> pip), so installing a lock never swaps pip mid-job.
 .github/workflows/guard.yml is protected and is not checked here (DECISIONS.md).
 """
 
 import re
 from pathlib import Path
 
-CI = Path(__file__).resolve().parents[2] / ".github" / "workflows" / "ci.yml"
-PIP = "26.3"
+BACKEND = Path(__file__).resolve().parents[1]
+CI = BACKEND.parent / ".github" / "workflows" / "ci.yml"
+DEV_LOCKS = ("requirements-dev.txt", "requirements-dev-win.txt")
+
+
+def _locked_pip(lock: str) -> str:
+    match = re.search(r"(?m)^pip==(\S+)", (BACKEND / lock).read_text(encoding="utf-8"))
+    assert match, f"{lock} does not pin pip"
+    return match.group(1)
+
+
+PIP = _locked_pip(DEV_LOCKS[0])
 
 
 def _pip_installs(text: str) -> list[str]:
@@ -47,8 +57,12 @@ def test_a_lock_that_pins_pip_itself_is_installed_through_python_m_pip() -> None
     # The dev locks pin pip (pip-audit -> pip-api -> pip). On Windows, pip.exe refuses to replace itself
     # ("ERROR: To modify pip, please run the following command: ... -m pip install ..."), so those installs
     # must start pip as `python -m pip`.
-    backend = CI.parents[2] / "backend"
+    backend = BACKEND
     installs = _lock_installs(CI.read_text(encoding="utf-8"))
     pinning = [(command, lock) for command, lock in installs if re.search(r"(?m)^pip==", (backend / lock).read_text())]
     assert {lock for _, lock in pinning} == {"requirements-dev.txt", "requirements-dev-win.txt"}
     assert [command for command, _ in pinning if not command.startswith("python -m pip install")] == []
+
+
+def test_both_dev_locks_pin_the_same_pip_as_ci() -> None:
+    assert {lock: _locked_pip(lock) for lock in DEV_LOCKS} == {lock: PIP for lock in DEV_LOCKS}
