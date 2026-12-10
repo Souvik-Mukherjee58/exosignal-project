@@ -9,3 +9,5 @@ hypothesis==6.170.27  # property-based tests for the ranking metrics; derandomiz
 ruff==0.8.4  # must match the ruff-pre-commit rev in .pre-commit-config.yaml (CI and hook must format identically)
 mypy>=1.13.0
 astroquery>=0.4.7
+pip-audit==2.10.1  # vulnerability audit of the hashed locks in CI (E1; version from the 2026-12-09 decisions list)
+pytest-randomly==5.1.0  # random test order, to find order-dependent tests (E1; same source)
