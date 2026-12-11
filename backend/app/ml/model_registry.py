@@ -49,7 +49,7 @@ from app.ml.registry_reads import ENTRY_FILE, LOCK_FILE, RegistryReader
 from app.ml.registry_recovery import recover_locked
 from app.ml.registry_txn import PromotionNotPerformed as PromotionNotPerformed
 from app.ml.registry_txn import RegistryConflict as RegistryConflict
-from app.ml.registry_txn import promote_locked
+from app.ml.registry_txn import check_expected_active, promote_locked
 
 logger = logging.getLogger(__name__)
 
@@ -159,17 +159,18 @@ class ModelRegistry(RegistryReader):
             self._write_registry(registry)  # a crash before this leaves a visible version the index lacks: harmless
         return entry
 
-    def promote(self, version: str, reason: str = "", actor: str = "") -> None:
+    def promote(self, version: str, reason: str = "", actor: str = "", expected_active: Optional[str] = None) -> None:
         """
         Promote a registered version to active production status.
 
         Switches active_version.txt (the commit point) and records the audit trail entry. A failure before the
         commit changes nothing; after it the promotion is live, and an incomplete record is completed by recovery.
+        With `expected_active`, it raises RegistryConflict, writing nothing, unless that version is active.
         """
         with self._lock():
-            self._promote_locked(version, reason, actor=actor)
+            self._promote_locked(version, reason, actor=actor, expected_active=expected_active)
 
-    def rollback(self, reason: str = "", actor: str = "") -> Optional[str]:
+    def rollback(self, reason: str = "", actor: str = "", expected_active: Optional[str] = None) -> Optional[str]:
         """
         Roll back to the version below the top of the effective-version stack (the history replayed).
 
@@ -177,6 +178,7 @@ class ModelRegistry(RegistryReader):
         """
         with self._lock():
             self._recover_locked()
+            check_expected_active(self, expected_active)
             target = self._rollback_target_locked()
             if target is not None:
                 self._promote_locked(target, reason=f"ROLLBACK: {reason}", action="rollback", actor=actor)
@@ -199,8 +201,10 @@ class ModelRegistry(RegistryReader):
         with self._lock():
             self._recover_locked()
 
-    def _promote_locked(self, version: str, reason: str, action: str = "promote", actor: str = "") -> None:
-        promote_locked(self, version, reason, action, actor)  # app/ml/registry_txn.py
+    def _promote_locked(
+        self, version: str, reason: str, action: str = "promote", actor: str = "", expected_active: Optional[str] = None
+    ) -> None:
+        promote_locked(self, version, reason, action, actor, expected_active)  # app/ml/registry_txn.py
 
     def _record_locked(self, txn: Dict[str, Any]) -> None:
         """Append the history record of a committed transaction once (keyed by txn_id); re-promoting the active

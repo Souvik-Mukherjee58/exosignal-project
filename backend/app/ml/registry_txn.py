@@ -9,7 +9,7 @@ The writes go through the registry's own methods (`_write_registry`, `_write_poi
 import datetime
 import logging
 import uuid
-from typing import TYPE_CHECKING, Any, Dict
+from typing import TYPE_CHECKING, Any, Dict, Optional
 
 from app.ml.promotion_checks import check_promotable
 from app.ml.promotion_history import HistoryBroken
@@ -29,12 +29,27 @@ class PromotionNotPerformed(OSError):
     """The promotion stopped before the commit point; the active version is unchanged."""
 
 
+def check_expected_active(registry: "ModelRegistry", expected_active: Optional[str]) -> None:
+    """Compare-and-swap (design doc, F5): the caller holds the lock and has run recovery. None skips the check."""
+    if expected_active is None:
+        return
+    actual = registry._read_pointer()
+    if actual != expected_active:
+        raise RegistryConflict(f"expected {expected_active}, but the active version is {actual}")
+
+
 def promote_locked(
-    registry: "ModelRegistry", version: str, reason: str, action: str = "promote", actor: str = ""
+    registry: "ModelRegistry",
+    version: str,
+    reason: str,
+    action: str = "promote",
+    actor: str = "",
+    expected_active: Optional[str] = None,
 ) -> None:
     """Promote `version`; the caller holds the lock. A failure before the commit changes nothing; after it the
     promotion is live, and an incomplete record is completed by recovery."""
     registry._recover_locked()
+    check_expected_active(registry, expected_active)  # before the checks: a stale view is reported as such
     entry = registry._committed_entry(version)
     if entry is None:
         raise ValueError(f"Version '{version}' is not registered in the model registry")

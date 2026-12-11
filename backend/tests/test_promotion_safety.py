@@ -11,7 +11,7 @@ from typing import List, Tuple
 import pytest
 
 from app.ml import promotion_checks, promotion_history
-from app.ml.model_registry import ModelRegistry
+from app.ml.model_registry import ModelRegistry, RegistryConflict
 
 G, A, B, C = "v_genesis", "v_a", "v_b", "v_c"
 COMMITTED_ARTIFACTS = Path(__file__).resolve().parents[1] / "artifacts"
@@ -323,3 +323,36 @@ def test_an_empty_history_file_left_by_a_crash_still_gets_its_genesis(registry) 
     reg.promote(A)
     assert [json.loads(line)["action"] for line in _history_lines(artifacts)] == ["genesis", "promote"]
     assert reg.rollback() == G
+
+
+# ── F5: compare-and-swap ─────────────────────────────────────────────────────────────────────────────
+
+
+def test_a_stale_expected_active_is_a_conflict_naming_the_actual_version(registry) -> None:
+    reg, artifacts = registry
+    reg.promote(A, expected_active=G)
+    lines = _history_lines(artifacts)
+    with pytest.raises(RegistryConflict, match=f"expected {G}, but the active version is {A}"):
+        reg.promote(B, expected_active=G)
+    assert _pointer(artifacts) == A
+    assert _history_lines(artifacts) == lines
+
+
+def test_rollback_with_a_stale_expected_active_is_a_conflict(registry) -> None:
+    reg, artifacts = registry
+    reg.promote(A)
+    reg.promote(B)
+    lines = _history_lines(artifacts)
+    with pytest.raises(RegistryConflict, match=f"expected {A}, but the active version is {B}"):
+        reg.rollback(expected_active=A)
+    assert _pointer(artifacts) == B
+    assert _history_lines(artifacts) == lines
+
+
+def test_a_conflict_is_checked_before_the_promotion_checks(registry) -> None:
+    # A stale operator view is reported as the conflict it is, even when the target would also be refused.
+    reg, artifacts = registry
+    reg.promote(A)
+    _corrupt(artifacts, B)
+    with pytest.raises(RegistryConflict):
+        reg.promote(B, expected_active=G)

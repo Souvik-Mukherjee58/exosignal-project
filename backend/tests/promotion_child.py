@@ -1,4 +1,4 @@
-"""Child process for tests/test_promotion_crashes.py (docs/design/d2-safe-promotion.md).
+"""Child process for tests/test_promotion_crashes.py and tests/test_promotion_concurrency.py (docs/design/d2-safe-promotion.md).
 
 Usage: python tests/promotion_child.py <artifacts_dir> <scenario> [args...]
 A crash calls os._exit with the code CRASH: no cleanup runs, exactly like a killed process; the OS releases the
@@ -7,9 +7,11 @@ file lock.
 
 import os
 import sys
+import time
 from pathlib import Path
 
 CRASH = 7
+CONFLICT = 3  # the CLI's exit code for a compare-and-swap conflict
 _die = os._exit  # immediate process exit: no cleanup handlers, no finally blocks, no atexit
 
 
@@ -91,6 +93,22 @@ def main() -> None:
 
         ModelRegistry._finalize_locked = finalize_then_crash
         reg.recover()
+    elif scenario == "cas":  # F5: wait for the start file, then promote or roll back with an expected active version
+        from app.ml.model_registry import RegistryConflict
+
+        go, action, version, expected = args
+        print("ready", flush=True)
+        while not os.path.exists(go):
+            time.sleep(0.001)
+        try:
+            if action == "promote":
+                reg.promote(version, expected_active=expected)
+            else:
+                reg.rollback(expected_active=expected)
+        except RegistryConflict as conflict:
+            print(conflict, flush=True)
+            _die(CONFLICT)  # stdout is flushed; the lock was released when promote/rollback returned
+        print("ok", flush=True)
     else:
         raise ValueError(f"unknown scenario {scenario}")
 
