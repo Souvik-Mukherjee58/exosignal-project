@@ -173,31 +173,51 @@ Where the checks run: before the lock (rejected, see above) or inside it (chosen
 
 ## Failure modes
 
-| Failure                                            | Detection                       | Effect on users | Mitigation                      | Test                                                      |
-| -------------------------------------------------- | ------------------------------- | --------------- | ------------------------------- | --------------------------------------------------------- |
-| Corrupted file after register                      | re-hash at P0                   | none            | refused, exit 1                 | test_promote_refuses_a_file_whose_hash_changed            |
-| Model or parquet missing at register               | F1                              | none            | refused                         | test_register_refuses_a_missing_model_file                |
-| Malformed or missing hash                          | F2                              | none            | refused                         | test_promote_refuses_a_malformed_hash                     |
-| Crash at P1 (after genesis)                        | none needed                     | none            | valid as is                     | test_crash_after_genesis_leaves_a_valid_history           |
-| Crash at P2 (after the intent)                     | recovery R3                     | none            | abort                           | test_crash_after_intent_is_aborted                        |
-| Crash at P3' (inside the pointer write)            | recovery R1, R3                 | none            | orphan removed, abort           | test_crash_inside_pointer_write_is_aborted                |
-| Crash at P3 (after the pointer)                    | recovery R3                     | none: live      | record appended, finalised      | test_crash_after_commit_appends_the_record_once           |
-| Crash at P4' (inside the append)                   | recovery R2, R3                 | none: live      | tail truncated, record appended | test_a_torn_last_line_is_repaired                         |
-| Crash at P4 (after the append)                     | recovery R3                     | none: live      | finalise only                   | test_crash_after_append_finalises_without_a_second_record |
-| Crash during recovery (R2, R3 append, R3 finalise) | recovery again                  | none            | idempotent steps                | test_recovery_survives_a_crash_inside_itself              |
-| History line edited or reordered                   | verify (chain)                  | none            | exit 4, runbook                 | test_verify_reports_the_first_broken_line                 |
-| History deleted or out of sync                     | verify (last record vs pointer) | none            | exit 4, runbook                 | test_verify_flags_a_history_out_of_sync                   |
-| Two operators, same stale view                     | CAS under the lock              | none            | loser exit 3, names actual      | test_two_processes_one_winner_20_repeats                  |
-| Rollback target corrupted                          | F2 on the target                | none            | refused, active unchanged       | test_rollback_refuses_a_target_that_fails_its_hashes      |
-| Rollback with a one-entry stack                    | model                           | none            | refused, exit 1                 | test_rollback_with_one_entry_is_refused                   |
-| CLI aimed at the committed artifacts               | path check                      | none            | exit 2                          | test_cli_refuses_the_committed_artifacts_directory        |
-| Disk full during the append                        | OSError at P4                   | none: live      | logged; recovery appends later  | test_a_failed_append_is_completed_by_recovery             |
+| Failure                                            | Detection                       | Effect on users | Mitigation                      | Test                                                       |
+| -------------------------------------------------- | ------------------------------- | --------------- | ------------------------------- | ---------------------------------------------------------- |
+| Corrupted file after register                      | re-hash at P0                   | none            | refused, exit 1                 | test_promote_refuses_a_file_whose_hash_changed             |
+| Model or parquet missing at register               | F1                              | none            | refused                         | test_register_refuses_a_missing_model_file                 |
+| Malformed or missing hash                          | F2                              | none            | refused                         | test_promote_refuses_a_malformed_hash                      |
+| Crash at P1 (after genesis)                        | none needed                     | none            | valid as is                     | test_crash_after_genesis_leaves_a_valid_history            |
+| Crash at P2 (after the intent)                     | recovery R3                     | none            | abort                           | test_crash_after_intent_is_aborted                         |
+| Crash at P3' (inside the pointer write)            | recovery R1, R3                 | none            | orphan removed, abort           | test_crash_inside_pointer_write_is_aborted                 |
+| Crash at P3 (after the pointer)                    | recovery R3                     | none: live      | record appended, finalised      | test_crash_after_commit_appends_the_record_once            |
+| Crash at P4' (inside the append)                   | recovery R2, R3                 | none: live      | tail truncated, record appended | test_a_torn_last_line_is_repaired_by_recovery              |
+| Crash at P4 (after the append)                     | recovery R3                     | none: live      | finalise only                   | test_crash_after_append_finalises_without_a_second_record  |
+| Crash during recovery (R2, R3 append, R3 finalise) | recovery again                  | none            | idempotent steps                | test_recovery_survives_a_crash_inside_itself               |
+| History line edited or reordered                   | verify (chain)                  | none            | exit 4, runbook                 | test_verify_reports_the_first_broken_line                  |
+| History deleted or out of sync                     | verify (last record vs pointer) | none            | exit 4, runbook                 | test_verify_flags_a_history_out_of_sync_with_the_pointer   |
+| Two operators, same stale view                     | CAS under the lock              | none            | loser exit 3, names actual      | test_two_processes_one_winner (x20)                        |
+| Rollback target corrupted                          | F2 on the target                | none            | refused, active unchanged       | test_rollback_refuses_a_target_that_fails_its_hashes       |
+| Rollback with a one-entry stack                    | model                           | none            | refused, exit 1                 | test_rollback_with_one_entry_is_refused_and_writes_nothing |
+| CLI aimed at the committed artifacts               | path check                      | none            | exit 2                          | test_cli_refuses_the_committed_artifacts_directory         |
+| Disk full during the append                        | OSError at P4                   | none: live      | logged; recovery appends later  | test_a_failed_append_is_completed_by_recovery              |
+
+Added while building D2 (each test failed first):
+
+| Failure                                                                                       | Detection                     | Effect on users                     | Mitigation                                                                            | Test                                                                                                                                                              |
+| --------------------------------------------------------------------------------------------- | ----------------------------- | ----------------------------------- | ------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Crash inside the first append, after the file was created                                     | the model test found it       | none                                | genesis is written when the history has no records, not only when the file is missing | test_an_empty_history_file_left_by_a_crash_still_gets_its_genesis                                                                                                 |
+| Rollback when the history's top differs from the pointer                                      | stack top vs pointer          | none                                | refused (exit 4), nothing written                                                     | test_rollback_refuses_when_the_history_is_out_of_sync_with_the_pointer                                                                                            |
+| Broken chain during an incident                                                               | verify exit 4                 | none: serving continues             | incident path `rollback --to --broken-history-ack`                                    | test_an_incident_rollback_starts_a_valid_new_chain_and_keeps_the_broken_file                                                                                      |
+| Promote or plain rollback on a broken chain                                                   | check_chain                   | none                                | refused, exit 4                                                                       | test_plain_rollback_and_promote_refuse_a_broken_chain                                                                                                             |
+| Incident path on a healthy chain, without a reason, at a failing target, or with a stale view | checks under the lock         | none                                | refused (1, 1, 1, 3), nothing moved                                                   | test_the_ack_on_a_history_that_verifies_is_refused, test_the_ack_needs_a_reason, test_the_target_must_pass_its_checks, test_a_stale_expected_active_is_a_conflict |
+| Crash inside the incident rollback (before the pointer, the move, the genesis, the finalise)  | recovery                      | none                                | abort (pointer unchanged) or complete; the broken file byte-identical                 | test_a_crash_inside_the_incident_rollback_is_recovered (4 cases)                                                                                                  |
+| Crash inside the recovery of an incident                                                      | recovery again                | none                                | idempotent steps                                                                      | test_a_crash_inside_the_recovery_of_an_incident_is_recovered                                                                                                      |
+| Broken chain at startup                                                                       | read-only verify at startup   | none: the checked pointer is served | `model_promotion_history_valid` 0, ERROR log, runbook                                 | test_a_broken_history_at_startup_reports_0_logs_an_error_and_still_serves                                                                                         |
+| Operators unsure which version is served                                                      | /metrics                      | none                                | `model_active_version_info`                                                           | test_a_valid_history_reports_1_and_the_served_version                                                                                                             |
+| Promote and rollback racing between processes                                                 | CAS under the lock            | none                                | one winner, loser exit 3                                                              | test_promote_and_rollback_interleaved_keep_the_chain_valid (x20)                                                                                                  |
+| A candidate whose ranking moved too far                                                       | `--require-compare-threshold` | none                                | refused, exit 1                                                                       | test_promote_with_a_compare_threshold_refuses_a_ranking_that_moved_too_far                                                                                        |
+
+Covered: 17 of the 17 rows in the first table and 11 of 11 added rows, each by the test named.
 
 ## Observability
 
-Logs: one line per step with the txn_id; recovery actions at WARNING; a broken chain at ERROR. CLI exit codes
-(F6) for scripts. Serving process `/metrics`: `model_promotion_history_valid` (1 if the chain verifies at
-startup, read-only, else 0) and `model_active_version_info{version}`. Alert: history invalid → runbook.
+Logs: recovery actions at WARNING (`Recovery: ...`); a broken chain at startup and every incident rollback at
+ERROR. CLI exit codes (F6) for scripts. Serving process `/metrics` (JSON, `subsystems.model_registry`):
+`model_promotion_history_valid` (1 if the history verified at startup, read-only, else 0) and
+`model_active_version_info` (`{"version": <served>}`). Alert: `model_promotion_history_valid` = 0 →
+[runbook](../runbooks/model-promotion.md), "History is broken".
 
 ## Rollout and rollback of this change
 
@@ -227,12 +247,52 @@ pointer, a served file that changed after its record. Not detected: a deliberate
 from seq 1 by someone with write access. ADR 0013 (the expected hash baked into the image) would close that for
 the served model; until it is approved, the chain is the interim control.
 
-## Open questions (→ DECISIONS.md)
+## Decisions (DECISIONS.md)
 
-- Q1 Migrate the old `promotion_history` from registry.json into the chain, or start each history at genesis?
-  (Recommendation: start at genesis; keep the old list readable.)
-- Q2 When the chain is broken (exit 4), should promote and rollback refuse? Refusing is safer for the record but
-  blocks rollback during an incident. (Recommendation: refuse, plus a runbook step to move the broken file aside,
-  which starts a new chain at genesis, logged.)
+- Q1 APPROVED: each history starts at genesis; the old list in registry.json stays readable through
+  `registry_cli history --legacy` (not migrated into the chain).
+- Q2 APPROVED: on a broken chain (exit 4) promote and plain rollback refuse. The incident path
+  `rollback --to <version> --expected-active <v> --broken-history-ack "<reason>"` runs every F2 check on the
+  explicit target and the CAS under the lock, then: intent, pointer switch (commit point), the broken file moved
+  aside as `promotion_history.broken-<UTC>.jsonl` (never deleted), a new chain whose genesis carries the reason and
+  the broken file's SHA-256, finalise; logged at ERROR. Recovery aborts it while the pointer still names the old
+  version and completes it once the pointer names the target (app/ml/registry_incident.py).
+- Q3 OPEN (NEEDS-USER): `python -m app.pipeline registry rollback` still rolls back without `--expected-active`.
+  Recommendation: make it refuse and point to `registry_cli`.
+
+## Measured after (SDE3.md M5)
+
+Same script and machine as the baseline (a temporary copy of the committed version, Windows 11, 16 CPUs, Python
+3.11.15; idle: no test process running, 3.0-7.5 % CPU and 16.7-16.8 GB free RAM before each run), 5 runs x N=20,
+2026-12-11, code at c628a83. Range of the 5 run means (p95 range in brackets):
+
+| Operation                                                     | Before (M2)              | After (M5)                   |
+| ------------------------------------------------------------- | ------------------------ | ---------------------------- |
+| promote                                                       | 41.8-45.3 ms [47.9-54.9] | 44.8-46.2 ms [48.3-51.8]     |
+| rollback                                                      | 42.6-46.3 ms [49.6-54.6] | 47.7-52.7 ms [52.0-61.9]     |
+| history append alone                                          | -                        | 3.8-10.7 ms [10.5-14.5]      |
+| verify chain, 10,000-line SYNTHETIC history (N2; N=5 per run) | -                        | 125.2-141.8 ms [128.7-153.2] |
+
+Budget (N1): the highest baseline mean 46.3 ms + 5.0 ms for the added checks + the history append (lowest run mean
+3.8 ms) = 55.1 ms. Highest after-mean: promote 46.2 ms, rollback 52.7 ms: within budget. The baseline's symptoms
+on the same copy: a missing file is now refused at register (RegistrationRefused), a corrupted version at promote
+(PromotionRefused), and two rollbacks after promoting A then C walk back (A, then the version before it) instead of
+returning to C.
 
 ## Pre-mortem (SDE3.md M8; written before closing D2)
+
+"This fails in production because ..." Each cause has a test or a stated limit.
+
+| Cause                                                                                     | Test or limit                                                                                                                                                                                                                           |
+| ----------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Someone runs a promotion against the image's read-only files or the compose mount (`:ro`) | Limit: DEPLOY.md requires a writable registry volume; the CLI refuses the committed directory (test_cli_refuses_the_committed_artifacts_directory); another unwritable directory stops the command with the OS error (not tested in D2) |
+| The operator promotes and forgets to restart                                              | Limit: by design (ADR 0009); the CLI says "takes effect when the app restarts", `/metrics` `model_active_version_info` and `/api/v1/models/registry/active` `serving_matches_pointer` show the gap; runbook step 3                      |
+| Two operators act on the same stale view                                                  | test_two_processes_one_winner (x20), test_promote_and_rollback_interleaved_keep_the_chain_valid (x20)                                                                                                                                   |
+| Someone "fixes" the history by hand                                                       | verify exit 4 (test_verify_reports_the_first_broken_line), startup metric 0 (test_a_broken_history_at_startup_reports_0_logs_an_error_and_still_serves), incident path (test_promotion_incident.py)                                     |
+| A crash or a full disk in the middle of a promotion or an incident rollback               | test_promotion_crashes.py (real kills at every write), test_a_failed_append_is_completed_by_recovery, the incident crash tests, the model test's crash rule                                                                             |
+| Several machines, each with its own registry volume, drift apart                          | Limit: one registry per deployment; the lock is a local file lock and is not safe across hosts or on a network file system. Multi-machine promotion is P2                                                                               |
+| An operator uses the old `pipeline registry rollback` from habit, without CAS             | Limit: open decision D2-Q3                                                                                                                                                                                                              |
+| The history grows until startup or verify is slow                                         | Measured: 125-142 ms for 10,000 records (M5); one record per promotion                                                                                                                                                                  |
+| Power loss on Windows brings back the previous pointer                                    | Limit: no directory fsync on Windows (Platform durability); recovery treats it as an aborted promotion; power loss is not tested                                                                                                        |
+| Someone with write access rewrites the whole history consistently                         | Limit: not detected (Threat model); ADR 0013 (Proposed)                                                                                                                                                                                 |
+| The compare threshold is set without data behind it                                       | Limit: no default threshold is shipped; D6 measures the noise floor before one is proposed                                                                                                                                              |

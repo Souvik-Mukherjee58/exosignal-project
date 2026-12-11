@@ -81,6 +81,16 @@ a version that is not a plain directory name, names a missing directory, or the 
 or `ltr_model.joblib`, the app refuses to start and logs `Refusing to start: <reason> (artifacts directory: ...)`
 at error level. Setting `ARTIFACT_VERSION` also refuses to start; the variable is no longer supported.
 
+**Promoting or rolling back a model (docs/runbooks/model-promotion.md, ADR 0012).** Use
+`python -m app.registry_cli` on a registry kept on a writable volume, never on the committed `backend/artifacts`
+(the CLI refuses it, exit 2): seed the volume with the version directories, point the app at it with
+`ARTIFACTS_DIR=/data/artifacts`, and run every command with `--registry-dir /data/artifacts` and
+`--expected-active <the version you believe is active>`. The change takes effect when the app restarts. The
+current `docker-compose.yml` mounts the committed directory read-only (`./backend/artifacts:/app/artifacts:ro`),
+so a compose deployment supports no promotion; its model changes only through a commit and a rebuild.
+`/metrics` reports `model_promotion_history_valid` (1 if the promotion history verified at startup) and
+`model_active_version_info`; a 0 is an alert (runbook, "History is broken").
+
 **The model must match its recorded SHA-256.** At startup the app hashes `ltr_model.joblib` and compares it with
 `artifacts.model.sha256` in the version's `registry_entry.json` before loading it (docs/adr/0010). If that file
 is missing, records no hash or a malformed one, or the model's bytes differ, the app refuses to start with
