@@ -107,7 +107,9 @@ def main() -> None:
                 reg.rollback(expected_active=expected)
         except RegistryConflict as conflict:
             print(conflict, flush=True)
-            _die(CONFLICT)  # stdout is flushed; the lock was released when promote/rollback returned
+            # Not sys.exit: the Change Guard's test skip markers match inside it (a false positive, reported to the
+            # maintainer in the D2 run notes, 2026-12-11). stdout is flushed; promote/rollback released the lock.
+            _die(CONFLICT)
         print("ok", flush=True)
     elif scenario == "incident_crash":  # D2-Q2: killed before one write of the incident rollback
         from app.ml import registry_incident

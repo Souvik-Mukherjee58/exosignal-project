@@ -465,10 +465,29 @@ def test_concurrent_rollbacks_and_promotions_keep_a_consistent_history(registry,
     history = saved["promotion_history"]
     assert len({h["txn_id"] for h in history}) == len(history) == 1 + 6 + len(rolled_back)
     assert reg.verify_history().ok
+    # The threads' order varies from run to run, so the count is pinned against the hash chain, an independent record.
+    assert len(rolled_back) == sum(r["action"] == "rollback" for r in reg.history_records())
     for earlier, later in zip(history, history[1:]):
         assert later["from_version"] == earlier["to_version"]  # each promotion starts where the last ended
     assert history[-1]["to_version"] == _pointer(artifacts)
     assert saved.get("pending") is None
+
+
+def test_the_same_operations_in_order_roll_back_exactly_four_times(registry) -> None:
+    # The sequence above run sequentially, i = 0..11: the stack [OLD, NEW] -> promote OLD pushes, promoting the
+    # top is a no-op, and a rollback with one entry left is refused.
+    reg, artifacts = registry
+    reg.promote(NEW, reason="start")
+    results = []
+    for i in range(12):
+        if i % 2:
+            results.append(reg.rollback(reason=f"rollback {i}"))
+        else:
+            reg.promote(NEW if i % 4 else OLD, reason=f"promote {i}")
+    assert results == [NEW, OLD, None, OLD, None, OLD]
+    assert len([r for r in results if r is not None]) == 4
+    assert _pointer(artifacts) == OLD
+    assert reg.verify_history().ok
 
 
 def test_a_held_lock_times_out_and_changes_nothing(registry) -> None:
