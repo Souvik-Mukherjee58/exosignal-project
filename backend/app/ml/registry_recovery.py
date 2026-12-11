@@ -7,6 +7,7 @@ aborted from the pointer that is actually on disk.
 import logging
 from typing import TYPE_CHECKING
 
+from app.ml.registry_incident import INCIDENT, recover_incident
 from app.ml.registry_reads import ENTRY_FILE, POINTER_FILE, REGISTRY_FILE
 
 if TYPE_CHECKING:
@@ -33,7 +34,9 @@ def recover_locked(registry: "ModelRegistry") -> None:
     if not pending:
         return
     pointer = registry._read_pointer()
-    if pointer == pending.get("to_version"):
+    if pending.get("action") == INCIDENT:  # decision D2-Q2: app/ml/registry_incident.py
+        recover_incident(registry, pending, pointer)
+    elif pointer == pending.get("to_version"):
         logger.warning("Recovery: completing promotion %s to %s", pending.get("txn_id"), pointer)
         registry._record_locked(pending)
         registry._finalize_locked(pending)

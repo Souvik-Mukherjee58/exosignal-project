@@ -41,6 +41,8 @@ def _parser() -> argparse.ArgumentParser:
         sub.add_argument("--expected-active", required=True, help="the version you believe is active")
         sub.add_argument("--reason", default="")
         sub.add_argument("--actor", default="")
+    rollback.add_argument("--to", help="incident path: the version to roll back to (needs --broken-history-ack)")
+    rollback.add_argument("--broken-history-ack", help="incident path: the reason; only when verify reports exit 4")
     promote.add_argument(
         "--require-compare-threshold",
         type=float,
@@ -83,6 +85,13 @@ def _promote(reg: ModelRegistry, args: argparse.Namespace) -> int:
 
 
 def _rollback(reg: ModelRegistry, args: argparse.Namespace) -> int:
+    if (args.to is None) != (args.broken_history_ack is None):
+        print("usage: --to and --broken-history-ack go together (the incident path)", file=sys.stderr)
+        return USAGE
+    if args.to is not None:
+        reg.rollback_past_broken_history(args.to, args.expected_active, args.broken_history_ack, actor=args.actor)
+        print(f"incident rollback to {args.to} (was {args.expected_active}); a new history chain starts")
+        return OK
     target = reg.rollback(reason=args.reason, actor=args.actor, expected_active=args.expected_active)
     if target is None:
         print("refused: the history has one entry, so there is nothing to roll back to", file=sys.stderr)

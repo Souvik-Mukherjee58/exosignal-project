@@ -44,6 +44,7 @@ from app.ml.promotion_history import (
     verify_history,
 )
 from app.ml.registry_entries import prepare_entry
+from app.ml.registry_incident import incident_rollback_locked
 from app.ml.registry_io import WriteOutcome, atomic_write_text
 from app.ml.registry_reads import ENTRY_FILE, LOCK_FILE, RegistryReader
 from app.ml.registry_recovery import recover_locked
@@ -199,6 +200,13 @@ class ModelRegistry(RegistryReader):
         if stack and stack[-1] != pointer:
             raise HistoryBroken(f"the history's active version is {stack[-1]!r}, but the pointer names {pointer!r}")
         return stack[-2] if len(stack) > 1 else None
+
+    def rollback_past_broken_history(self, version: str, expected_active: str, reason: str, actor: str = "") -> None:
+        """Incident path (decision D2-Q2): roll back to `version` when the history is broken; the broken file is moved
+        aside, never deleted, and a new chain starts (app/ml/registry_incident.py)."""
+        with self._lock():
+            self._recover_locked()
+            incident_rollback_locked(self, version, expected_active, reason, actor)
 
     def recover(self) -> None:
         """Complete or abort a transaction interrupted by a crash (every mutation also does this first)."""

@@ -109,6 +109,24 @@ def main() -> None:
             print(conflict, flush=True)
             _die(CONFLICT)  # stdout is flushed; the lock was released when promote/rollback returned
         print("ok", flush=True)
+    elif scenario == "incident_crash":  # D2-Q2: killed before one write of the incident rollback
+        from app.ml import registry_incident
+
+        point, version, expected, reason = args
+        if point == "before_pointer":
+            ModelRegistry._write_pointer = crash
+        elif point == "before_move":
+            registry_incident._move_aside = crash
+        elif point == "before_genesis":
+            registry_incident._write_genesis = crash
+        elif point == "before_finalize":
+            ModelRegistry._finalize_locked = crash
+        reg.rollback_past_broken_history(version, expected_active=expected, reason=reason)
+    elif scenario == "incident_recovery_crash_before_genesis":  # recovery of an incident killed before its genesis
+        from app.ml import registry_incident
+
+        registry_incident._write_genesis = crash
+        reg.recover()
     else:
         raise ValueError(f"unknown scenario {scenario}")
 
