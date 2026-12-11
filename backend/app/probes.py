@@ -21,6 +21,29 @@ logger = logging.getLogger("app.main")
 
 _env = os.environ.get("EXOSIGNAL_ENV", settings.EXOSIGNAL_ENV)
 
+# Set once at startup by record_promotion_history (docs/design/d2-safe-promotion.md, Observability).
+_STARTUP: Dict[str, Any] = {"model_promotion_history_valid": None}
+
+
+def record_promotion_history(artifacts_dir: Path) -> None:
+    """Verify the promotion history once, read-only, and keep the result for /metrics. Never stops startup: the
+    served version is the checked pointer either way; a broken history is an alarm (exit 4 for the CLI)."""
+    from app.ml.model_registry import ModelRegistry
+
+    try:
+        report = ModelRegistry(artifacts_dir=str(artifacts_dir)).verify_history()
+    except Exception:  # noqa: BLE001 - logged; reported as 0
+        logger.exception("The promotion history could not be checked (model_promotion_history_valid=0)")
+        _STARTUP["model_promotion_history_valid"] = 0
+        return
+    _STARTUP["model_promotion_history_valid"] = 1 if report.ok else 0
+    if not report.ok:
+        logger.error(
+            "The promotion history does not verify: %s (model_promotion_history_valid=0; "
+            "runbook docs/runbooks/model-promotion.md)",
+            report.problem,
+        )
+
 
 # ---------------------------------------------------------------------------
 # Core System Endpoints
@@ -164,5 +187,8 @@ def metrics() -> Dict[str, Any]:
     except Exception:
         logger.exception("Metrics: model registry unreadable")
         subsystems["model_registry"] = {"status": "error"}
+    served = subsystems["duckdb"].get("artifact_version")
+    subsystems["model_registry"]["model_promotion_history_valid"] = _STARTUP["model_promotion_history_valid"]
+    subsystems["model_registry"]["model_active_version_info"] = {"version": served}
 
     return result

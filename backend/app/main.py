@@ -33,6 +33,7 @@ from app.probes import (
     health,
     metrics,
     ready,
+    record_promotion_history,
     root,
 )
 from app.services.query_engine import CatalogQueryEngine
@@ -66,6 +67,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     except (ArtifactResolutionError, ArtifactIntegrityError) as exc:
         logger.error("Refusing to start: %s (artifacts directory: %s)", exc, artifacts_dir)
         raise
+    record_promotion_history(artifacts_dir)  # read-only; /metrics model_promotion_history_valid
 
     try:
         engine = CatalogQueryEngine.get_instance(artifact=artifact)
