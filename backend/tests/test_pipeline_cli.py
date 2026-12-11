@@ -228,18 +228,31 @@ def test_registry_compare_prints_the_metric_comparison(tmp_path: Path, monkeypat
     }
 
 
-def test_registry_rollback_without_history(tmp_path: Path, monkeypatch, capsys) -> None:
-    out = _run(monkeypatch, capsys, "registry", "rollback", "--artifacts-dir", str(tmp_path))
-    assert out == "No previous version available for rollback.\n"
+REGISTRY_CLI_ROLLBACK = "use: python -m app.registry_cli rollback --expected-active <version> --registry-dir <dir>"
 
 
-def test_registry_rollback_to_the_previous_version(tmp_path: Path, monkeypatch, capsys) -> None:
+def test_registry_rollback_without_history_refuses_and_names_the_safe_command(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    # Decision D2-Q3: this entry point rolled back without compare-and-swap; it now refuses (exit 2).
+    with pytest.raises(SystemExit) as stopped:
+        _run(monkeypatch, capsys, "registry", "rollback", "--artifacts-dir", str(tmp_path))
+    assert stopped.value.code == 2
+    assert capsys.readouterr().err.strip() == REGISTRY_CLI_ROLLBACK
+    assert not (tmp_path / "active_version.txt").exists()
+
+
+def test_registry_rollback_refuses_and_changes_nothing(tmp_path: Path, monkeypatch, capsys) -> None:
     _register(tmp_path, "v_a", {})
     _register(tmp_path, "v_b", {})
     registry = ModelRegistry(artifacts_dir=str(tmp_path))
     registry.promote("v_a")
     registry.promote("v_b")
-    out = _run(monkeypatch, capsys, "registry", "rollback", "--reason", "r", "--artifacts-dir", str(tmp_path))
-    assert out == "✅ Rolled back to version: v_a\n"
-    assert (tmp_path / "active_version.txt").read_text() == "v_a"
-    assert registry.promotion_history()[-1]["reason"] == "ROLLBACK: r"
+    history = (tmp_path / "promotion_history.jsonl").read_bytes()
+    with pytest.raises(SystemExit) as stopped:
+        _run(monkeypatch, capsys, "registry", "rollback", "--reason", "r", "--artifacts-dir", str(tmp_path))
+    assert stopped.value.code == 2
+    assert capsys.readouterr().err.strip() == REGISTRY_CLI_ROLLBACK
+    assert (tmp_path / "active_version.txt").read_text() == "v_b"
+    assert (tmp_path / "promotion_history.jsonl").read_bytes() == history
+    assert registry.promotion_history()[-1]["to_version"] == "v_b"

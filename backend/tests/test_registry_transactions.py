@@ -723,7 +723,7 @@ def test_a_failed_registry_step_leaves_the_previous_version_active(tmp_path, mon
     artifacts.mkdir()
     (artifacts / "active_version.txt").write_text("v_previous")
 
-    def refuse(self, version: str, reason: str = "") -> None:
+    def refuse(self, version: str, reason: str = "", actor: str = "", expected_active=None) -> None:
         raise OSError("promotion refused")
 
     monkeypatch.setattr(ModelRegistry, "promote", refuse)

@@ -4,7 +4,7 @@ import datetime
 import json
 import logging
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 import numpy as np
 import pandas as pd
@@ -147,8 +147,10 @@ def register_and_promote(
     total_planets: int,
     raw_rows: int,
     raw_hash: str,
+    expected_active: Optional[str],
 ) -> None:
-    """Register the build and promote it. Non-fatal: on failure the previous version stays active (docs/adr/0008)."""
+    """Register the build and promote it if `expected_active` (the version active when the build started) is still
+    active (compare-and-swap, decision D2-Q3). Non-fatal: on failure the previous version stays active (ADR 0008)."""
     print("\n[Registry] Registering artifact version in model registry...")
     try:
         from app.ml.model_registry import ModelRegistry
@@ -191,7 +193,9 @@ def register_and_promote(
             notes=f"Auto-registered by pipeline build on {datetime.datetime.now(datetime.timezone.utc).isoformat()} - Selected {selected_model_name} (production model)",
         )
 
-        registry.promote(version, reason="Pipeline auto-promotion after successful build")
+        registry.promote(
+            version, reason="Pipeline auto-promotion after successful build", expected_active=expected_active
+        )
         print(f"      [OK] Registered and promoted {version} in model registry")
     except Exception as e:  # noqa: BLE001 - logged with traceback; the build stays valid, the version is not promoted
         # Non-fatal: the artifact is built. promote() is all or nothing, so the active version is unchanged.

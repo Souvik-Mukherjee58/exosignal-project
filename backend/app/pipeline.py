@@ -19,6 +19,7 @@ from app.ml.anomaly_detection import AnomalyDetector
 from app.ml.evaluation import RankingBenchmarkSuite
 from app.ml.ground_truth import generate_ground_truth_labels
 from app.ml.ltr_model import PriorityRanker
+from app.ml.model_registry import ModelRegistry
 from app.pipeline_commands import ARTIFACTS_ROOT, inspect_artifacts, inspect_ltr, run_evaluation, run_registry_action
 from app.pipeline_outputs import (
     build_manifest,
@@ -50,6 +51,8 @@ def build_artifacts(
     """
     artifacts_dir = artifacts_dir or ARTIFACTS_ROOT
     artifacts_dir.mkdir(parents=True, exist_ok=True)
+    # The version active when the build starts: the build promotes only if it is still active at the end (D2-Q3).
+    expected_active = ModelRegistry(artifacts_dir=str(artifacts_dir)).get_active_version()
 
     # 1. Determine artifact version tag
     if not version:
@@ -233,6 +236,7 @@ def build_artifacts(
         total_planets=len(scored_df),
         raw_rows=len(raw_df),
         raw_hash=raw_hash,
+        expected_active=expected_active,
     )
 
     print("\nBuild complete!")

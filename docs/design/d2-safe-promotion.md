@@ -124,8 +124,7 @@ Example on an empty registry: promote A → [A]; promote B → [A, B]; rollback 
 The CLI requires `--expected-active` for promote and rollback (the operator states the version they believe is
 active). The check runs under the ADR 0008 file lock, after recovery: the lock gives mutual exclusion between
 writers, and CAS catches the lost update, an operator acting on a stale view. On mismatch: `RegistryConflict:
-expected <expected>, but the active version is <actual>`, exit 3, nothing written. `promote(version)` without
-`expected_active` keeps today's behaviour for the pipeline's own build-time promotion.
+expected <expected>, but the active version is <actual>`, exit 3, nothing written. The build passes the version that was active when it started (decision D2-Q3); `expected_active=None` remains only for library callers such as tests.
 
 ## Migration and where the registry lives
 
@@ -257,8 +256,13 @@ the served model; until it is approved, the chain is the interim control.
   aside as `promotion_history.broken-<UTC>.jsonl` (never deleted), a new chain whose genesis carries the reason and
   the broken file's SHA-256, finalise; logged at ERROR. Recovery aborts it while the pointer still names the old
   version and completes it once the pointer names the target (app/ml/registry_incident.py).
-- Q3 OPEN (NEEDS-USER): `python -m app.pipeline registry rollback` still rolls back without `--expected-active`.
-  Recommendation: make it refuse and point to `registry_cli`.
+- Q3 APPROVED: no entry point changes the pointer without compare-and-swap. `python -m app.pipeline registry
+rollback` refuses with exit 2 and `use: python -m app.registry_cli rollback --expected-active <version>
+--registry-dir <dir>` (tests/test_pipeline_cli.py). The build's own promotion (`python -m app.pipeline build`)
+  expects the version that was active when the build started; if another version was promoted meanwhile, the new
+  version is registered but not promoted, through the build's existing non-fatal registry step
+  (tests/test_pipeline_promotion_cas.py). `scripts/check_registry_in_image.py` (a CI check inside the image, on a
+  temporary copy) is unchanged.
 
 ## Measured after (SDE3.md M5)
 
@@ -291,7 +295,7 @@ returning to C.
 | Someone "fixes" the history by hand                                                       | verify exit 4 (test_verify_reports_the_first_broken_line), startup metric 0 (test_a_broken_history_at_startup_reports_0_logs_an_error_and_still_serves), incident path (test_promotion_incident.py)                                     |
 | A crash or a full disk in the middle of a promotion or an incident rollback               | test_promotion_crashes.py (real kills at every write), test_a_failed_append_is_completed_by_recovery, the incident crash tests, the model test's crash rule                                                                             |
 | Several machines, each with its own registry volume, drift apart                          | Limit: one registry per deployment; the lock is a local file lock and is not safe across hosts or on a network file system. Multi-machine promotion is P2                                                                               |
-| An operator uses the old `pipeline registry rollback` from habit, without CAS             | Limit: open decision D2-Q3                                                                                                                                                                                                              |
+| An operator uses the old `pipeline registry rollback` from habit, without CAS             | test_registry_rollback_refuses_and_changes_nothing, test_registry_rollback_without_history_refuses_and_names_the_safe_command (exit 2)                                                                                                  |
 | The history grows until startup or verify is slow                                         | Measured: 125-142 ms for 10,000 records (M5); one record per promotion                                                                                                                                                                  |
 | Power loss on Windows brings back the previous pointer                                    | Limit: no directory fsync on Windows (Platform durability); recovery treats it as an aborted promotion; power loss is not tested                                                                                                        |
 | Someone with write access rewrites the whole history consistently                         | Limit: not detected (Threat model); ADR 0013 (Proposed)                                                                                                                                                                                 |

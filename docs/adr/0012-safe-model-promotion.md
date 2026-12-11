@@ -54,7 +54,9 @@ The design doc's Problem section records each symptom as measured on a copy of t
   (an expected hash baked into the image, Proposed) would close that for the served model.
 - On Windows a rename is not made durable by a directory `fsync`; after a power loss the previous pointer may come
   back, which recovery handles as an aborted promotion. Power loss is not tested; process kills are.
-- `python -m app.pipeline registry rollback` still exists without compare-and-swap (open decision D2-Q3).
+- No entry point changes the pointer without compare-and-swap (decision D2-Q3): `python -m app.pipeline registry
+rollback` refuses (exit 2) and names the registry CLI; the build promotes only over the version active when it
+  started.
 
 ## Rollback of this decision
 

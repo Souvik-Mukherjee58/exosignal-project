@@ -2,10 +2,13 @@
 
 import argparse
 import json
+import sys
 from pathlib import Path
 from typing import Optional
 
 from app.ml.evaluation import RankingBenchmarkSuite
+
+REGISTRY_CLI_ROLLBACK = "use: python -m app.registry_cli rollback --expected-active <version> --registry-dir <dir>"
 
 ARTIFACTS_ROOT = Path("artifacts")
 
@@ -138,8 +141,6 @@ def run_registry_action(args: argparse.Namespace) -> None:
         print(json.dumps(result, indent=2))
 
     elif args.action == "rollback":
-        rolled = registry.rollback(reason=args.reason)
-        if rolled:
-            print(f"✅ Rolled back to version: {rolled}")
-        else:
-            print("No previous version available for rollback.")
+        # Decision D2-Q3: no rollback without compare-and-swap; the registry CLI is the one safe path.
+        print(REGISTRY_CLI_ROLLBACK, file=sys.stderr)
+        raise SystemExit(2)
