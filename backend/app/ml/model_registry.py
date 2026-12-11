@@ -90,6 +90,10 @@ class ModelRegistry(RegistryReader):
         """The complete history records, oldest first (read-only)."""
         return self._history().records()
 
+    def legacy_history(self) -> List[Dict[str, Any]]:
+        """The old promotion list kept in registry.json, oldest first (`registry history --legacy`; decision D2-Q1)."""
+        return list(self._load_registry().get("promotion_history", []))
+
     def verify_history(self) -> HistoryReport:
         """Read-only: the chain, its agreement with the pointer, and the active version's files against its record."""
         index, pointer = self._load_registry(), self._read_pointer()
