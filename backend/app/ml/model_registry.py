@@ -35,8 +35,10 @@ from filelock import FileLock
 
 from app.ml.promotion_history import (
     HISTORY_FILE,
+    HistoryBroken,
     HistoryReport,
     PromotionHistory,
+    effective_stack,
     genesis_record,
     record_from_txn,
     verify_history,
@@ -104,7 +106,7 @@ class ModelRegistry(RegistryReader):
 
     def _start_history_locked(self, pointer: Optional[str], actor: str) -> bool:
         """Write the genesis record if the history is empty and a pointer exists; True if it did."""
-        if self._history().exists() or not pointer:
+        if self._history().records() or not pointer:  # an empty file (a crash inside the first append) has none
             return False
         self._append_history_locked(genesis_record(pointer, self._committed_entry(pointer), actor))
         return True
@@ -169,20 +171,28 @@ class ModelRegistry(RegistryReader):
 
     def rollback(self, reason: str = "", actor: str = "") -> Optional[str]:
         """
-        Rollback to the previously active version.
+        Roll back to the version below the top of the effective-version stack (the history replayed).
 
-        Returns the version rolled back to, or None if no history exists.
+        Returns the version rolled back to, or None, with nothing written, when the stack has one entry.
         """
         with self._lock():
             self._recover_locked()
-            history = self._load_registry().get("promotion_history", [])
-            if len(history) < 1:
-                return None
-            previous = history[-1].get("from_version")
-            if previous and self._committed_entry(str(previous)) is not None:
-                self._promote_locked(str(previous), reason=f"ROLLBACK: {reason}", action="rollback", actor=actor)
-                return str(previous)
-            return None
+            target = self._rollback_target_locked()
+            if target is not None:
+                self._promote_locked(target, reason=f"ROLLBACK: {reason}", action="rollback", actor=actor)
+            return target
+
+    def _rollback_target_locked(self) -> Optional[str]:
+        """The version below the stack's top; None if there is none. Refuses a history that does not verify."""
+        history, pointer = self._history(), self._read_pointer()
+        report = history.check_chain()
+        if not report.ok:
+            raise HistoryBroken(f"the promotion history does not verify: {report.problem}")
+        records = history.records()
+        stack = effective_stack(records) if records else [pointer] if pointer else []
+        if stack and stack[-1] != pointer:
+            raise HistoryBroken(f"the history's active version is {stack[-1]!r}, but the pointer names {pointer!r}")
+        return stack[-2] if len(stack) > 1 else None
 
     def recover(self) -> None:
         """Complete or abort a transaction interrupted by a crash (every mutation also does this first)."""

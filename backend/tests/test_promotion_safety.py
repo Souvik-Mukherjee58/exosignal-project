@@ -277,3 +277,49 @@ def test_a_failed_append_is_completed_by_recovery(registry, monkeypatch) -> None
     reg.recover()
     assert len(_history_lines(artifacts)) == 2
     assert reg.verify_history().ok
+
+
+# ── F4: rollback as a stack ──────────────────────────────────────────────────────────────────────────
+
+
+def test_rollback_walks_back_through_the_history(registry) -> None:
+    # The design doc's example with an existing pointer G: [G,A], [G,A,B], [G,A], [G,A,C], [G,A], [G].
+    reg, artifacts = registry
+    reg.promote(A)
+    reg.promote(B)
+    assert reg.rollback() == A
+    reg.promote(C)
+    assert reg.rollback() == A
+    assert reg.rollback() == G
+    assert reg.rollback() is None  # one entry left: refused
+    assert _pointer(artifacts) == G
+    actions = [json.loads(line)["action"] for line in _history_lines(artifacts)]
+    assert actions == ["genesis", "promote", "promote", "rollback", "promote", "rollback", "rollback"]
+
+
+def test_rollback_with_one_entry_is_refused_and_writes_nothing(registry) -> None:
+    reg, artifacts = registry
+    assert reg.rollback() is None
+    assert _pointer(artifacts) == G
+    assert _history_lines(artifacts) == []
+
+
+def test_rollback_refuses_when_the_history_is_out_of_sync_with_the_pointer(registry) -> None:
+    reg, artifacts = registry
+    reg.promote(A)
+    reg.promote(B)
+    (artifacts / "active_version.txt").write_text(C)  # changed outside the registry
+    lines = _history_lines(artifacts)
+    with pytest.raises(promotion_history.HistoryBroken, match="pointer"):
+        reg.rollback()
+    assert _pointer(artifacts) == C
+    assert _history_lines(artifacts) == lines
+
+
+def test_an_empty_history_file_left_by_a_crash_still_gets_its_genesis(registry) -> None:
+    # A crash inside the first append, after os.open created the file and before its write, leaves it empty.
+    reg, artifacts = registry
+    (artifacts / "promotion_history.jsonl").write_bytes(b"")
+    reg.promote(A)
+    assert [json.loads(line)["action"] for line in _history_lines(artifacts)] == ["genesis", "promote"]
+    assert reg.rollback() == G

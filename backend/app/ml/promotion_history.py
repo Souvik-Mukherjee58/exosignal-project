@@ -152,6 +152,23 @@ def record_from_txn(txn: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
+def effective_stack(records: List[Dict[str, Any]]) -> List[str]:
+    """Replay the history (design doc, "Rollback semantics"): genesis starts the stack, promote pushes (the current
+    top again is a no-op), rollback pops and must land on its recorded version. The active version is the top."""
+    stack: List[str] = []
+    for seq, record in enumerate(records, start=1):
+        action, version = record.get("action"), str(record.get("version"))
+        if action == "genesis":
+            stack = [version]
+        elif action == "promote" and (not stack or stack[-1] != version):
+            stack.append(version)
+        elif action == "rollback":
+            if len(stack) < 2 or stack[-2] != version:
+                raise HistoryBroken(f"record {seq} rolls back to {version!r}, which is not the version below the top")
+            stack.pop()
+    return stack
+
+
 def verify_history(
     history: PromotionHistory,
     index: Dict[str, Any],

@@ -442,10 +442,16 @@ def test_concurrent_rollbacks_and_promotions_keep_a_consistent_history(registry,
     reg, artifacts = registry
     reg.promote(NEW, reason="start")
 
+    rolled_back: List[str] = []
+
     def work(i: int) -> None:
         r = ModelRegistry(artifacts_dir=str(artifacts))
         if i % 2:
-            r.rollback(reason=f"rollback {i}")
+            # D2 (docs/design/d2-safe-promotion.md): rollback pops the effective-version stack and is refused,
+            # writing nothing, when the stack has one entry; so count the rollbacks that happened.
+            target = r.rollback(reason=f"rollback {i}")
+            if target is not None:
+                rolled_back.append(target)
         else:
             r.promote(NEW if i % 4 else OLD, reason=f"promote {i}")
 
@@ -457,7 +463,8 @@ def test_concurrent_rollbacks_and_promotions_keep_a_consistent_history(registry,
     assert thread_errors == []
     saved = _saved(artifacts)
     history = saved["promotion_history"]
-    assert len({h["txn_id"] for h in history}) == len(history) == 13
+    assert len({h["txn_id"] for h in history}) == len(history) == 1 + 6 + len(rolled_back)
+    assert reg.verify_history().ok
     for earlier, later in zip(history, history[1:]):
         assert later["from_version"] == earlier["to_version"]  # each promotion starts where the last ended
     assert history[-1]["to_version"] == _pointer(artifacts)
