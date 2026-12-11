@@ -26,39 +26,30 @@ Transactions (docs/adr/0008-registry-transactions.md):
   it returns is derived from the pointer it read. Separate calls are not one snapshot.
 """
 
-import datetime
 import json
 import logging
-import uuid
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from filelock import FileLock
 
-from app.ml.promotion_checks import check_promotable, refuse_missing_files
 from app.ml.promotion_history import (
     HISTORY_FILE,
-    HistoryBroken,
     HistoryReport,
     PromotionHistory,
     genesis_record,
     record_from_txn,
     verify_history,
 )
-from app.ml.registry_entries import build_entry
+from app.ml.registry_entries import prepare_entry
 from app.ml.registry_io import WriteOutcome, atomic_write_text
-from app.ml.registry_reads import ENTRY_FILE, LOCK_FILE, VERSION_PATTERN, RegistryReader
+from app.ml.registry_reads import ENTRY_FILE, LOCK_FILE, RegistryReader
 from app.ml.registry_recovery import recover_locked
+from app.ml.registry_txn import PromotionNotPerformed as PromotionNotPerformed
+from app.ml.registry_txn import RegistryConflict as RegistryConflict
+from app.ml.registry_txn import promote_locked
 
 logger = logging.getLogger(__name__)
-
-
-class RegistryConflict(RuntimeError):
-    """The pointer names neither side of the transaction that is changing it."""
-
-
-class PromotionNotPerformed(OSError):
-    """The promotion stopped before the commit point; the active version is unchanged."""
 
 
 class ModelRegistry(RegistryReader):
@@ -146,15 +137,15 @@ class ModelRegistry(RegistryReader):
             The registered entry dictionary.
         """
         version_dir = self.artifacts_dir / version
-        if not VERSION_PATTERN.fullmatch(version) or not version_dir.is_dir():
-            raise ValueError(f"Cannot register '{version}': its artifact directory {version_dir} does not exist")
-
-        model_file = Path(model_path)
-        parquet_file = Path(parquet_path)
-        refuse_missing_files(version, {"model": model_file, "parquet": parquet_file})  # F1, before any write
-
-        entry = build_entry(
-            version, model_file, parquet_file, training_config, evaluation_metrics, dataset_stats, notes
+        entry = prepare_entry(  # checks the directory and both files before anything is written
+            version_dir,
+            version,
+            Path(model_path),
+            Path(parquet_path),
+            training_config,
+            evaluation_metrics,
+            dataset_stats,
+            notes,
         )
 
         with self._lock():
@@ -199,71 +190,7 @@ class ModelRegistry(RegistryReader):
             self._recover_locked()
 
     def _promote_locked(self, version: str, reason: str, action: str = "promote", actor: str = "") -> None:
-        self._recover_locked()
-        entry = self._committed_entry(version)
-        if entry is None:
-            raise ValueError(f"Version '{version}' is not registered in the model registry")
-        check_promotable(self.artifacts_dir, version, entry)  # under the lock, before any write (design doc, P0)
-        report = self._history().check_chain()
-        if not report.ok:
-            raise HistoryBroken(f"the promotion history does not verify: {report.problem}")
-
-        previous = self._read_pointer()
-        self._start_history_locked(previous, actor)  # P1: genesis, only on the first promotion of a deployment
-        registry = self._load_registry()
-        txn: Dict[str, Any] = {
-            "txn_id": uuid.uuid4().hex,
-            "timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat(),
-            "from_version": previous,
-            "to_version": version,
-            "reason": reason,
-            "action": action,
-            "actor": actor,
-            "hashes": {role: entry["artifacts"][role]["sha256"] for role in ("model", "parquet")},
-        }
-
-        # Step 2, intent. If it raises, registry.json does not hold it: nothing has changed. It also marks the
-        # registry as keeping a history, so that a missing history file is reported by verify.
-        registry["pending"] = txn
-        registry["history_chain"] = True
-        if self._write_registry(registry) is WriteOutcome.UNSYNCED:
-            # The intent is on disk but may not be durable: do not switch the pointer on top of it.
-            self._clear_pending(txn["txn_id"])
-            raise PromotionNotPerformed(
-                "the promotion intent could not be made durable; the active version is unchanged"
-            )
-
-        # Step 3, commit point: the pointer switch.
-        try:
-            pointer_outcome = self._write_pointer(version)
-        except Exception:
-            # atomic_write_text raises only if the pointer does not hold the new version. Check what it holds.
-            current = self._read_pointer()
-            if current == previous:
-                try:
-                    self._clear_pending(txn["txn_id"])
-                except Exception:  # noqa: BLE001 - logged; recovery aborts it: the pointer still names from_version
-                    logger.warning("Could not clear the aborted promotion intent", exc_info=True)
-                raise
-            raise RegistryConflict(
-                f"active_version.txt names {current!r}, neither {previous!r} nor {version!r}; left for recovery"
-            )
-
-        if pointer_outcome is WriteOutcome.UNSYNCED:
-            # Live in this process, durability unconfirmed: keep the intent so recovery decides from the pointer
-            # that is actually found later. Never restore the old registry here.
-            logger.warning(
-                "Promoted %s; the pointer switch is not known to be durable, intent kept for recovery", version
-            )
-            return
-
-        # Step 4, the history record (P4); step 5, finalise (P5). The promotion is live, so a failure in either is
-        # not a failed promotion: recovery appends the record and finalises.
-        try:
-            self._record_locked(txn)
-            self._finalize_locked(txn)
-        except Exception:  # noqa: BLE001 - logged; the promotion is live and recovery completes its record
-            logger.warning("Promoted %s; its registry record will be completed by recovery", version, exc_info=True)
+        promote_locked(self, version, reason, action, actor)  # app/ml/registry_txn.py
 
     def _record_locked(self, txn: Dict[str, Any]) -> None:
         """Append the history record of a committed transaction once (keyed by txn_id); re-promoting the active
