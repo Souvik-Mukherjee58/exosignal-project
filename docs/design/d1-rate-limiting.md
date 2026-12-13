@@ -100,6 +100,14 @@ for the step. Stated as a limit; tested with an injected clock.
 | Clock step                                   | injected clock                          | stricter or looser by the step, at most 60 s                      | stated limit                                                                                                                   | test_a_clock_step_backwards_never_allows_more_than_the_limit              |
 | Two processes race on the last slot          | `BEGIN IMMEDIATE`                       | none                                                              | atomic check-and-insert                                                                                                        | test_four_processes_never_exceed_the_limit (4 x 200 requests, 20 repeats) |
 
+Added after review (2026-12-14): the check blocks. `SQLiteStore.hit` waits up to the busy timeout for the
+write lock (0.25 s; the longest single check measured at M2 was 133 ms with 4 processes), and the middleware runs on
+the worker's event loop, so a blocked check would stall every request on that worker, including probes.
+
+| Failure                                            | Detection                                                                                        | User impact                                                         | Mitigation                                                                                                                                                                     | Test (written first)                                                                                                     |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------ |
+| A check waits for the write lock on the event loop | latency of an exempt request (`/health`) on the same worker while another process holds the lock | every request on the worker waits, up to the busy timeout per check | `hit()` runs in a worker thread (`anyio.to_thread.run_sync` with a dedicated `CapacityLimiter`), so the loop keeps serving; the limited requests wait for their own check only | test_a_blocked_check_does_not_stall_other_requests (p95 of `/health` during contention, threshold from the measured run) |
+
 Why degrade to the local limiter rather than fail open or closed: failing closed turns a disk problem into an
 outage of a read-only catalog API; failing open removes all protection. Degrading keeps today's per-process limit
 (at most N x limit), which is the system's behaviour before D1, and is visible in a counter and an alert.
@@ -114,7 +122,7 @@ worker that answers reports its own); D3 decides whether metrics move to a share
 
 ## Rollout and rollback
 
-A setting selects the store (`RATE_LIMIT_STORE=memory|sqlite`, `RATE_LIMIT_DB_PATH`). Ship with `memory` as the
+A setting selects the store (`RATE_LIMIT_STORE=memory|sqlite`, `RATE_LIMIT_STORE_PATH`). Ship with `memory` as the
 default; switch production to `sqlite` after M5 meets the budget. Rollback: set `memory` and restart; the SQLite
 file can be deleted at any time (state is ephemeral).
 
@@ -129,9 +137,12 @@ with real `uvicorn --workers 2` at M2 and M5.
 
 ## Open questions (→ DECISIONS.md)
 
-- Q1 Where the file lives in the image (`/tmp/exosignal-ratelimit.sqlite3` by default, or a volume). Recommendation:
-  `/tmp`, because the state is ephemeral and per machine.
-- Q2 Whether `/metrics` should report counters aggregated across workers (D3).
+- Q1 DECIDED (2026-12-14): the setting `RATE_LIMIT_STORE_PATH`; by default
+  `<system temp directory>/exosignal-ratelimit-<port>.sqlite3`, where the port is the one the request arrived on
+  (`scope["server"]`), so two app instances on one host never share a limit by accident. Each worker opens the
+  store on its first rate-limited request. Tests for the default and the override.
+- Q2 DECIDED (2026-12-14): deferred to D3. In D1 the counters at `/metrics` are per worker (the worker that
+  answers reports its own), and the docs say so.
 
 ## Pre-mortem (written before closing D1)
 
