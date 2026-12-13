@@ -153,7 +153,7 @@ def register_and_promote(
     active (compare-and-swap, decision D2-Q3). Non-fatal: on failure the previous version stays active (ADR 0008)."""
     print("\n[Registry] Registering artifact version in model registry...")
     try:
-        from app.ml.model_registry import ModelRegistry
+        from app.ml.model_registry import ModelRegistry, RegistryConflict
 
         registry = ModelRegistry(artifacts_dir=str(artifacts_dir))
 
@@ -193,9 +193,21 @@ def register_and_promote(
             notes=f"Auto-registered by pipeline build on {datetime.datetime.now(datetime.timezone.utc).isoformat()} - Selected {selected_model_name} (production model)",
         )
 
-        registry.promote(
-            version, reason="Pipeline auto-promotion after successful build", expected_active=expected_active
-        )
+        try:
+            registry.promote(
+                version, reason="Pipeline auto-promotion after successful build", expected_active=expected_active
+            )
+        except RegistryConflict:
+            # Non-fatal (ADR 0008; decision D2-Q3): the build stays registered, and the version an operator
+            # promoted during the build stays active.
+            message = (
+                f"Build {version} is registered but NOT promoted: the active version changed from {expected_active} "
+                f"to {registry.get_active_version()} during the build; promote it with: python -m app.registry_cli "
+                f"promote {version} --expected-active {registry.get_active_version()} --registry-dir {artifacts_dir}"
+            )
+            logging.getLogger("app.pipeline").warning(message)
+            print(f"      [WARNING] {message}")
+            return
         print(f"      [OK] Registered and promoted {version} in model registry")
     except Exception as e:  # noqa: BLE001 - logged with traceback; the build stays valid, the version is not promoted
         # Non-fatal: the artifact is built. promote() is all or nothing, so the active version is unchanged.

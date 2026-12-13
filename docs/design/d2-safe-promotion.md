@@ -263,6 +263,10 @@ rollback` refuses with exit 2 and `use: python -m app.registry_cli rollback --ex
   version is registered but not promoted, through the build's existing non-fatal registry step
   (tests/test_pipeline_promotion_cas.py). `scripts/check_registry_in_image.py` (a CI check inside the image, on a
   temporary copy) is unchanged.
+- Build conflict (APPROVED 2026-12-14): when the active version changed during a build, the build's version stays
+  registered and is not promoted (non-fatal, ADR 0008); the pipeline logs a WARNING naming the build's version, the
+  version it expected and the one now active, prints the same line, and names the `registry_cli promote` command
+  (test_a_build_conflict_is_a_warning_naming_both_versions).
 
 ## Measured after (SDE3.md M5)
 

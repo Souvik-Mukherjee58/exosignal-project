@@ -64,7 +64,7 @@ def test_a_build_does_not_promote_over_a_version_promoted_meanwhile(tmp_path: Pa
     _build_finishes(artifacts, "v_new", expected_active="v_old")
     assert (artifacts / "active_version.txt").read_text() == "v_other"
     out = capsys.readouterr().out
-    assert "v_new is NOT promoted" in out and "expected v_old, but the active version is v_other" in out
+    assert "Build v_new is registered but NOT promoted: the active version changed from v_old to v_other" in out
     assert ModelRegistry(artifacts_dir=str(artifacts)).get_version("v_new") is not None  # registered
 
 
@@ -83,3 +83,18 @@ def test_the_build_expects_the_version_that_was_active_when_it_started(tmp_path:
     raw = Path(__file__).parent / "fixtures" / "fixture_raw_archive.csv"
     build_artifacts(version="v1_ci_fixture", raw_path=str(raw), artifacts_dir=artifacts)
     assert seen == [("v1_ci_fixture", "v_previous")]
+
+
+def test_a_build_conflict_is_a_warning_naming_both_versions(tmp_path: Path, capsys, caplog) -> None:
+    artifacts = _registry(tmp_path)
+    ModelRegistry(artifacts_dir=str(artifacts)).promote("v_other", expected_active="v_old")  # during the build
+    with caplog.at_level("WARNING", logger="app.pipeline"):
+        _build_finishes(artifacts, "v_new", expected_active="v_old")
+    expected = (
+        "Build v_new is registered but NOT promoted: the active version changed from v_old to v_other during the "
+        f"build; promote it with: python -m app.registry_cli promote v_new --expected-active v_other --registry-dir {artifacts}"
+    )
+    warnings = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
+    assert expected in warnings
+    assert f"[WARNING] {expected}" in capsys.readouterr().out
+    assert (artifacts / "active_version.txt").read_text() == "v_other"
