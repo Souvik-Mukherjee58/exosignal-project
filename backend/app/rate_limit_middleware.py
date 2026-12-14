@@ -26,6 +26,10 @@ from app.rate_limit_store import Decision, InMemoryStore, SQLiteStore, StoreUnav
 
 logger = logging.getLogger(__name__)
 
+# Upper bounds (seconds) of the check-duration buckets at /metrics. From M2: p50 0.03 ms, p95 0.1 ms, the longest
+# single check 133 ms with 4 processes; 0.25 s is the default busy timeout.
+CHECK_SECONDS_BUCKETS = (0.0001, 0.001, 0.01, 0.1, 0.25, 1.0)
+
 StoreFactory = Callable[[int], Any]  # port -> a store with hit(key, limit, now, window) -> Decision
 
 
@@ -73,6 +77,33 @@ class RateLimitingMiddleware(BaseHTTPMiddleware):
         self._open_lock = threading.Lock()
         self._last_logged: Dict[str, float] = {}
         self.counters: Dict[str, Any] = {"allowed": 0, "rejected": 0, "fallback_checks": 0, "store_errors": {}}
+        self._bucket_counts = [0] * (len(CHECK_SECONDS_BUCKETS) + 1)
+        self._check_count = 0
+        self._check_sum = 0.0
+
+    def _observe(self, seconds: float) -> None:
+        index = next(
+            (i for i, bound in enumerate(CHECK_SECONDS_BUCKETS) if seconds <= bound), len(CHECK_SECONDS_BUCKETS)
+        )
+        self._bucket_counts[index] += 1
+        self._check_count += 1
+        self._check_sum += seconds
+
+    def metrics_snapshot(self) -> Dict[str, Any]:
+        """This worker's counters (decision D1-Q2: per worker; aggregation across workers is D3's)."""
+        cumulative, running = [], 0
+        for bound, count in zip([*CHECK_SECONDS_BUCKETS, "+Inf"], self._bucket_counts):
+            running += count
+            cumulative.append({"le": bound, "count": running})
+        return {
+            "scope": "per_worker",
+            "store": "sqlite" if self._store_factory is not None else "memory",
+            "allowed": self.counters["allowed"],
+            "rejected": self.counters["rejected"],
+            "fallback_checks": self.counters["fallback_checks"],
+            "store_errors": dict(self.counters["store_errors"]),
+            "check_seconds": {"buckets": cumulative, "count": self._check_count, "sum": round(self._check_sum, 6)},
+        }
 
     # The worker's own counts, under the names tests and tests/conftest.py use.
     @property
@@ -151,6 +182,7 @@ class RateLimitingMiddleware(BaseHTTPMiddleware):
         return self._local.hit(key, limit, now, self.window_seconds), now
 
     async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
+        request.app.state.rate_limiter = self  # /metrics reports this worker's counters
         path = request.url.path
         limit = getattr(request.app.state, "rate_limit_per_minute", None)
         if limit is None:
@@ -159,7 +191,9 @@ class RateLimitingMiddleware(BaseHTTPMiddleware):
         if path in self._exempt_paths or limit <= 0:
             return await call_next(request)
 
+        started = time.perf_counter()
         decision, now = await self._check(request, self.client_ip(request), limit)
+        self._observe(time.perf_counter() - started)
         if not decision.allowed:
             self.counters["rejected"] += 1
             req_id = resolve_request_id(request)

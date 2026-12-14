@@ -11,6 +11,7 @@ from typing import Any, Dict, Optional, Tuple, Union
 
 from fastapi import status
 from fastapi.responses import JSONResponse
+from starlette.requests import Request
 
 from app.config import APP_VERSION, resolve_artifacts_dir, settings
 from app.ml.model_consistency import ExplanationsUnavailable
@@ -127,7 +128,7 @@ def ready() -> Union[Dict[str, Any], JSONResponse]:
     }
 
 
-def metrics() -> Dict[str, Any]:
+def metrics(request: Request) -> Dict[str, Any]:
     """
     Lightweight operational metrics endpoint for monitoring dashboards.
     Returns subsystem health, artifact metadata, and model registry summary.
@@ -191,4 +192,6 @@ def metrics() -> Dict[str, Any]:
     subsystems["model_registry"]["model_promotion_history_valid"] = _STARTUP["model_promotion_history_valid"]
     subsystems["model_registry"]["model_active_version_info"] = {"version": served}
 
+    limiter = getattr(request.app.state, "rate_limiter", None)
+    subsystems["rate_limit"] = limiter.metrics_snapshot() if limiter is not None else {"scope": "per_worker"}
     return result
