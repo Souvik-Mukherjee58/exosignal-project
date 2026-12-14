@@ -2,7 +2,7 @@
 
 import json
 from pathlib import Path
-from typing import Any, FrozenSet, List, Optional, Union
+from typing import Any, FrozenSet, List, Literal, Optional, Union
 
 from pydantic import ModelWrapValidatorHandler, PrivateAttr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -39,6 +39,12 @@ class Settings(BaseSettings):
     # Number of reverse proxies in front of the app that append to X-Forwarded-For (Fly.io: 1).
     # 0 = ignore the header (safe default: a client can put anything in it).
     TRUSTED_PROXY_HOPS: int = 0
+    # Where the count lives (docs/design/d1-rate-limiting.md): "memory" = per worker; "sqlite" = one file shared by
+    # the workers of this machine, at RATE_LIMIT_STORE_PATH or <temp dir>/exosignal-ratelimit-<port>.sqlite3.
+    RATE_LIMIT_STORE: Literal["memory", "sqlite"] = "memory"
+    RATE_LIMIT_STORE_PATH: Optional[Path] = None
+    # Seconds a check waits for the store's write lock before falling back to the worker's own count.
+    RATE_LIMIT_STORE_BUSY_TIMEOUT: float = 0.25
 
     # Base directory
     BASE_DIR: Path = Path(__file__).resolve().parent.parent

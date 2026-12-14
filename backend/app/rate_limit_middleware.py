@@ -1,9 +1,20 @@
-"""Rate limiting per client IP (docs/design/d1-rate-limiting.md), moved from app/observability.py unchanged."""
+"""Rate limiting per client IP (docs/design/d1-rate-limiting.md).
 
+By default each worker counts in its own memory (N workers allow N x the limit). With a `store_factory` (settings
+RATE_LIMIT_STORE=sqlite) every worker on the machine counts in one SQLite file, opened on the first rate-limited
+request, with the port that request arrived on in its default name. A check that the shared store cannot answer
+(StoreUnavailable) falls back to the worker's own count, is counted by reason, and is logged once a minute per reason.
+"""
+
+import logging
+import tempfile
 import threading
 import time
-from typing import Dict, List
+from pathlib import Path
+from typing import Any, Callable, Dict, List, Optional
 
+import anyio
+import anyio.to_thread
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
@@ -11,28 +22,74 @@ from starlette.types import ASGIApp
 
 from app.log_context import resolve_request_id
 from app.probe_paths import PROBE_AND_DOC_PATHS
+from app.rate_limit_store import Decision, InMemoryStore, SQLiteStore, StoreUnavailable
+
+logger = logging.getLogger(__name__)
+
+StoreFactory = Callable[[int], Any]  # port -> a store with hit(key, limit, now, window) -> Decision
+
+
+def default_store_path(port: int) -> Path:
+    """<system temp directory>/exosignal-ratelimit-<port>.sqlite3 (decision D1-Q1)."""
+    return Path(tempfile.gettempdir()) / f"exosignal-ratelimit-{port}.sqlite3"
+
+
+def sqlite_store_factory(path: Optional[Path], busy_timeout: float) -> StoreFactory:
+    """A factory for SQLiteStore at `path`, or at the default path for the request's port when `path` is None."""
+
+    def make(port: int) -> SQLiteStore:
+        return SQLiteStore(Path(path) if path else default_store_path(port), busy_timeout=busy_timeout)
+
+    return make
 
 
 class RateLimitingMiddleware(BaseHTTPMiddleware):
     """
-    Lightweight in-memory sliding-window rate limiting per client IP.
+    Sliding-window rate limiting per client IP.
 
     Default: 120 requests/minute per IP (configurable via settings.RATE_LIMIT_PER_MINUTE).
     Exempts liveness/readiness probes (/health, /ready, /metrics) and API documentation.
     """
 
-    # Known limits of this design (documented, not hidden): state is per process, so N workers or
-    # instances allow N x limit; a shared store (e.g. Redis) or the edge/CDN is needed for a global limit.
     MAX_TRACKED_CLIENTS = 10_000
+    LOG_EVERY_SECONDS = 60.0
 
-    def __init__(self, app: ASGIApp, requests_per_minute: int = 120, trusted_proxy_hops: int = 0) -> None:
+    def __init__(
+        self,
+        app: ASGIApp,
+        requests_per_minute: int = 120,
+        trusted_proxy_hops: int = 0,
+        store_factory: Optional[StoreFactory] = None,
+    ) -> None:
         super().__init__(app)
         self.limit = requests_per_minute
         self.trusted_proxy_hops = max(0, trusted_proxy_hops)
         self.window_seconds = 60.0
-        self._history: Dict[str, List[float]] = {}
-        self._lock = threading.Lock()
+        self._local = InMemoryStore(max_tracked=self.MAX_TRACKED_CLIENTS)
         self._exempt_paths = PROBE_AND_DOC_PATHS
+        self._store_factory = store_factory
+        self._shared: Any = None
+        self._limiter: Optional[anyio.CapacityLimiter] = None
+        self._open_lock = threading.Lock()
+        self._last_logged: Dict[str, float] = {}
+        self.counters: Dict[str, Any] = {"allowed": 0, "rejected": 0, "fallback_checks": 0, "store_errors": {}}
+
+    # The worker's own counts, under the names tests and tests/conftest.py use.
+    @property
+    def _history(self) -> Dict[str, List[float]]:
+        return self._local._history
+
+    @_history.setter
+    def _history(self, value: Dict[str, List[float]]) -> None:
+        self._local._history = value
+
+    @property
+    def _lock(self) -> threading.Lock:
+        return self._local._lock
+
+    def _evict_stale(self, cutoff: float) -> None:
+        """Drop clients with no request inside the window; called under the lock when the map is large."""
+        self._local._evict_stale(cutoff)
 
     def client_ip(self, request: Request) -> str:
         """Client address that the operator's proxies vouch for.
@@ -49,11 +106,49 @@ class RateLimitingMiddleware(BaseHTTPMiddleware):
             return hops[-self.trusted_proxy_hops]
         return direct
 
-    def _evict_stale(self, cutoff: float) -> None:
-        """Drop clients with no request inside the window; called under the lock when the map is large."""
-        stale = [ip for ip, ts in self._history.items() if not ts or ts[-1] <= cutoff]
-        for ip in stale:
-            del self._history[ip]
+    def _shared_store(self, port: int) -> Any:
+        """The shared store, opened on first use; a failed open is retried on the next request."""
+        with self._open_lock:
+            if self._shared is None:
+                self._shared = self._store_factory(port)  # type: ignore[misc]
+            return self._shared
+
+    def _thread_limiter(self) -> anyio.CapacityLimiter:
+        """A dedicated limiter (created on the loop): blocked checks never take threads from the shared pool that
+        sync endpoints use. One token: the store serialises its checks on its own lock anyway."""
+        if self._limiter is None:
+            self._limiter = anyio.CapacityLimiter(1)
+        return self._limiter
+
+    def _shared_hit(self, port: int, key: str, limit: int, now: float) -> Decision:
+        return self._shared_store(port).hit(key, limit, now, self.window_seconds)
+
+    def _fallback(self, error: StoreUnavailable) -> None:
+        errors = self.counters["store_errors"]
+        errors[error.reason] = errors.get(error.reason, 0) + 1
+        self.counters["fallback_checks"] += 1
+        now = time.monotonic()
+        last = self._last_logged.get(error.reason)
+        if last is None or now - last >= self.LOG_EVERY_SECONDS:
+            self._last_logged[error.reason] = now
+            logger.warning("Rate-limit store unavailable (%s); counting in this worker only: %s", error.reason, error)
+
+    async def _check(self, request: Request, key: str, limit: int) -> "tuple[Decision, float]":
+        """The decision and the `now` it was made at (the clock of the store that made it)."""
+        if self._store_factory is not None:
+            server = request.scope.get("server") or ("", 0)
+            now = time.time()  # the shared store needs a clock every process agrees on
+            try:
+                # Off the event loop: a check can wait up to the busy timeout for the store's lock
+                # (docs/design/d1-rate-limiting.md, the event-loop failure mode).
+                decision = await anyio.to_thread.run_sync(
+                    self._shared_hit, int(server[1] or 0), key, limit, now, limiter=self._thread_limiter()
+                )
+                return decision, now
+            except StoreUnavailable as error:
+                self._fallback(error)
+        now = time.monotonic()
+        return self._local.hit(key, limit, now, self.window_seconds), now
 
     async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
         path = request.url.path
@@ -64,46 +159,34 @@ class RateLimitingMiddleware(BaseHTTPMiddleware):
         if path in self._exempt_paths or limit <= 0:
             return await call_next(request)
 
-        client_ip = self.client_ip(request)
-
-        now = time.monotonic()
-        cutoff = now - self.window_seconds
-
-        with self._lock:
-            if len(self._history) >= self.MAX_TRACKED_CLIENTS:
-                self._evict_stale(cutoff)
-            timestamps = self._history.get(client_ip, [])
-            valid = [t for t in timestamps if t > cutoff]
-
-            if len(valid) >= limit:
-                self._history[client_ip] = valid
-                req_id = resolve_request_id(request)
-                return JSONResponse(
-                    status_code=429,
-                    headers={
-                        "Retry-After": "60",
-                        "X-RateLimit-Limit": str(limit),
-                        "X-RateLimit-Remaining": "0",
-                        "X-RateLimit-Reset": str(int(time.time() + (valid[0] + self.window_seconds - now))),
-                        "X-Request-ID": req_id,
+        decision, now = await self._check(request, self.client_ip(request), limit)
+        if not decision.allowed:
+            self.counters["rejected"] += 1
+            req_id = resolve_request_id(request)
+            oldest = decision.oldest if decision.oldest is not None else now
+            return JSONResponse(
+                status_code=429,
+                headers={
+                    "Retry-After": "60",
+                    "X-RateLimit-Limit": str(limit),
+                    "X-RateLimit-Remaining": "0",
+                    "X-RateLimit-Reset": str(int(time.time() + (oldest + self.window_seconds - now))),
+                    "X-Request-ID": req_id,
+                },
+                content={
+                    "detail": f"Rate limit exceeded. Maximum {limit} requests per minute allowed.",
+                    "error": {
+                        "code": "RATE_LIMIT_EXCEEDED",
+                        "message": f"Rate limit of {limit} requests per minute exceeded.",
+                        "status_code": 429,
+                        "request_id": req_id,
+                        "details": {"limit_per_minute": limit, "retry_after_seconds": 60},
                     },
-                    content={
-                        "detail": f"Rate limit exceeded. Maximum {limit} requests per minute allowed.",
-                        "error": {
-                            "code": "RATE_LIMIT_EXCEEDED",
-                            "message": f"Rate limit of {limit} requests per minute exceeded.",
-                            "status_code": 429,
-                            "request_id": req_id,
-                            "details": {"limit_per_minute": limit, "retry_after_seconds": 60},
-                        },
-                    },
-                )
+                },
+            )
 
-            valid.append(now)
-            self._history[client_ip] = valid
-            remaining = max(0, limit - len(valid))
-
+        self.counters["allowed"] += 1
         response = await call_next(request)
         response.headers["X-RateLimit-Limit"] = str(limit)
-        response.headers["X-RateLimit-Remaining"] = str(remaining)
+        response.headers["X-RateLimit-Remaining"] = str(max(0, limit - decision.count))
         return response
