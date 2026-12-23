@@ -3,185 +3,164 @@
   "routes": [
     {
       "method": "GET",
-      "operation_id": "get_planets_api_v1_planets_get",
-      "path": "/api/v1/planets",
-      "response_model": "List[PlanetResponse]",
-      "status_codes": [
-        "200",
-        "422"
-      ]
-    },
-    {
-      "method": "GET",
       "operation_id": "get_comparison_explanation_api_v1_planets_compare_explain_get",
       "path": "/api/v1/planets/compare-explain",
       "response_model": "ComparisonExplanationResponse",
-      "status_codes": [
-        "200",
-        "422"
-      ]
+      "status_codes": ["200", "422"]
     },
     {
       "method": "GET",
       "operation_id": "get_planet_explanation_api_v1_explain__planet_name__get",
       "path": "/api/v1/explain/{planet_name}",
       "response_model": "PlanetExplanationResponse",
-      "status_codes": [
-        "200",
-        "422"
-      ]
+      "status_codes": ["200", "422"]
     },
     {
       "method": "GET",
       "operation_id": "get_planet_explanation_api_v1_planets__planet_name__explain_get",
       "path": "/api/v1/planets/{planet_name}/explain",
       "response_model": "PlanetExplanationResponse",
-      "status_codes": [
-        "200",
-        "422"
-      ]
+      "status_codes": ["200", "422"]
+    },
+    {
+      "method": "GET",
+      "operation_id": "get_planets_api_v1_planets_get",
+      "path": "/api/v1/planets",
+      "response_model": "List[PlanetResponse]",
+      "status_codes": ["200", "422"]
     },
     {
       "method": "GET",
       "operation_id": "get_planet_details_api_v1_planets__planet_name__get",
       "path": "/api/v1/planets/{planet_name}",
       "response_model": "PlanetDetailResponse",
-      "status_codes": [
-        "200",
-        "422"
-      ]
+      "status_codes": ["200", "422"]
     },
     {
       "method": "GET",
       "operation_id": "get_top_targets_api_v1_top_targets_get",
       "path": "/api/v1/top-targets",
       "response_model": "List[PlanetResponse]",
-      "status_codes": [
-        "200",
-        "422"
-      ]
+      "status_codes": ["200", "422"]
     },
     {
       "method": "GET",
       "operation_id": "get_known_jwst_targets_api_v1_validation_known_targets_get",
       "path": "/api/v1/validation/known-targets",
       "response_model": "List[PlanetResponse]",
-      "status_codes": [
-        "200"
-      ]
+      "status_codes": ["200"]
     },
     {
       "method": "GET",
       "operation_id": "get_recommendations_api_v1_recommendations_get",
       "path": "/api/v1/recommendations",
       "response_model": "List[RecommendationResponse]",
-      "status_codes": [
-        "200",
-        "422"
-      ]
+      "status_codes": ["200", "422"]
     },
     {
       "method": "GET",
       "operation_id": "get_analysis_api_v1_analysis_get",
       "path": "/api/v1/analysis",
       "response_model": "AnalysisResponse",
-      "status_codes": [
-        "200"
-      ]
-    },
-    {
-      "method": "GET",
-      "operation_id": "get_latency_benchmark_api_v1_system_latency_benchmark_get",
-      "path": "/api/v1/system/latency-benchmark",
-      "response_model": null,
-      "status_codes": [
-        "200",
-        "422"
-      ]
+      "status_codes": ["200"]
     },
     {
       "method": "GET",
       "operation_id": "get_anomaly_pca_api_v1_anomaly_pca_get",
       "path": "/api/v1/anomaly-pca",
       "response_model": "AnomalyPCAResponse",
-      "status_codes": [
-        "200"
-      ]
+      "status_codes": ["200"]
     },
     {
       "method": "GET",
       "operation_id": "get_evaluation_benchmark_api_v1_evaluation_benchmark_get",
       "path": "/api/v1/evaluation/benchmark",
       "response_model": null,
-      "status_codes": [
-        "200",
-        "422"
-      ]
-    },
-    {
-      "method": "GET",
-      "operation_id": "get_ltr_info_api_v1_models_ltr_info_get",
-      "path": "/api/v1/models/ltr/info",
-      "response_model": null,
-      "status_codes": [
-        "200"
-      ]
-    },
-    {
-      "method": "GET",
-      "operation_id": "get_ltr_feature_importance_api_v1_models_ltr_feature_importance_get",
-      "path": "/api/v1/models/ltr/feature-importance",
-      "response_model": null,
-      "status_codes": [
-        "200"
-      ]
-    },
-    {
-      "method": "GET",
-      "operation_id": "list_registered_versions_api_v1_models_registry_versions_get",
-      "path": "/api/v1/models/registry/versions",
-      "response_model": null,
-      "status_codes": [
-        "200"
-      ]
-    },
-    {
-      "method": "GET",
-      "operation_id": "get_active_model_version_api_v1_models_registry_active_get",
-      "path": "/api/v1/models/registry/active",
-      "response_model": null,
-      "status_codes": [
-        "200"
-      ]
-    },
-    {
-      "method": "GET",
-      "operation_id": "validate_model_integrity_api_v1_models_registry_validate__version__get",
-      "path": "/api/v1/models/registry/validate/{version}",
-      "response_model": null,
-      "status_codes": [
-        "200",
-        "422"
-      ]
-    },
-    {
-      "method": "GET",
-      "operation_id": "compare_model_versions_api_v1_models_registry_compare_get",
-      "path": "/api/v1/models/registry/compare",
-      "response_model": null,
-      "status_codes": [
-        "200",
-        "422"
-      ]
+      "status_codes": ["200", "422"]
     },
     {
       "method": "GET",
       "operation_id": "get_methodology_weights_api_v1_methodology_weights_get",
       "path": "/api/v1/methodology/weights",
       "response_model": "MethodologyWeightsResponse",
-      "status_codes": [
-        "200"
-      ]
+      "status_codes": ["200"]
+    },
+    {
+      "method": "GET",
+      "operation_id": "get_dashboard_summary_api_v1_dashboard_summary_get",
+      "path": "/api/v1/dashboard/summary",
+      "response_model": "DashboardSummaryResponse",
+      "status_codes": ["200"]
+    },
+    {
+      "method": "GET",
+      "operation_id": "get_census_api_v1_dashboard_census_get",
+      "path": "/api/v1/dashboard/census",
+      "response_model": "CensusResponse",
+      "status_codes": ["200"]
+    },
+    {
+      "method": "GET",
+      "operation_id": "get_host_stars_api_v1_dashboard_host_stars_get",
+      "path": "/api/v1/dashboard/host-stars",
+      "response_model": "HostStarsResponse",
+      "status_codes": ["200"]
+    },
+    {
+      "method": "GET",
+      "operation_id": "get_habitable_zone_api_v1_dashboard_habitable_zone__planet_name__get",
+      "path": "/api/v1/dashboard/habitable-zone/{planet_name}",
+      "response_model": "HabitableZoneResponse",
+      "status_codes": ["200", "422"]
+    },
+    {
+      "method": "GET",
+      "operation_id": "get_latency_benchmark_api_v1_system_latency_benchmark_get",
+      "path": "/api/v1/system/latency-benchmark",
+      "response_model": null,
+      "status_codes": ["200", "422"]
+    },
+    {
+      "method": "GET",
+      "operation_id": "get_ltr_info_api_v1_models_ltr_info_get",
+      "path": "/api/v1/models/ltr/info",
+      "response_model": null,
+      "status_codes": ["200"]
+    },
+    {
+      "method": "GET",
+      "operation_id": "get_ltr_feature_importance_api_v1_models_ltr_feature_importance_get",
+      "path": "/api/v1/models/ltr/feature-importance",
+      "response_model": null,
+      "status_codes": ["200"]
+    },
+    {
+      "method": "GET",
+      "operation_id": "list_registered_versions_api_v1_models_registry_versions_get",
+      "path": "/api/v1/models/registry/versions",
+      "response_model": null,
+      "status_codes": ["200"]
+    },
+    {
+      "method": "GET",
+      "operation_id": "get_active_model_version_api_v1_models_registry_active_get",
+      "path": "/api/v1/models/registry/active",
+      "response_model": null,
+      "status_codes": ["200"]
+    },
+    {
+      "method": "GET",
+      "operation_id": "validate_model_integrity_api_v1_models_registry_validate__version__get",
+      "path": "/api/v1/models/registry/validate/{version}",
+      "response_model": null,
+      "status_codes": ["200", "422"]
+    },
+    {
+      "method": "GET",
+      "operation_id": "compare_model_versions_api_v1_models_registry_compare_get",
+      "path": "/api/v1/models/registry/compare",
+      "response_model": null,
+      "status_codes": ["200", "422"]
     }
   ]
 }

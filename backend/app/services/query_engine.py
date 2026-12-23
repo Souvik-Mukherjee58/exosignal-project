@@ -22,6 +22,7 @@ from app.catalog_schema import CATALOG_SCHEMA, conform_catalog
 from app.catalog_schema import REQUIRED_COLUMNS as _SCHEMA_REQUIRED
 from app.config import resolve_artifacts_dir
 from app.ml.pca_projection import project_catalog
+from app.services.catalog_dashboard import CatalogDashboard
 from app.services.catalog_queries import CatalogQueries
 from app.services.catalog_sql import (
     _fetch_one,
@@ -34,7 +35,7 @@ logger = logging.getLogger(__name__)
 REQUIRED_COLUMNS = frozenset(_SCHEMA_REQUIRED)
 
 
-class CatalogQueryEngine(CatalogQueries, CatalogStats):
+class CatalogQueryEngine(CatalogQueries, CatalogStats, CatalogDashboard):
     """
     Vectorized SQL query engine over the exoplanet Parquet catalog.
 
