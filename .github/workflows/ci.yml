@@ -42,8 +42,10 @@ jobs:
           python -m pip install pip==26.3.1
           python -m pip install --require-hashes -r requirements-dev.txt
 
-      - name: Audit the hashed Python locks (fails on any known vulnerability; no ignore list)
-        run: pip-audit --require-hashes --disable-pip -r requirements.txt -r requirements-dev.txt
+      # One time-limited exception: GHSA-fhjh-xqqj-cjf5 (LightGBM 4.7.0, no fixed release), until 2027-01-22.
+      # Why, exposure, compensating controls and removal: docs/adr/0014-lightgbm-audit-exception.md
+      - name: Audit the hashed Python locks (fails on any known vulnerability except one documented, expiring exception)
+        run: pip-audit --require-hashes --disable-pip -r requirements.txt -r requirements-dev.txt --ignore-vuln GHSA-fhjh-xqqj-cjf5
 
       - name: Lint with Ruff
         run: ruff check app tests

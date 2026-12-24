@@ -54,7 +54,8 @@ Changes to the following paths are strictly guarded and will trigger CI failure 
 ## Dependency audits
 
 - CI fails on any known vulnerability in the hashed Python locks (`pip-audit`) and on any high or critical advisory in `frontend/package-lock.json` (`npm audit --audit-level=high`).
-- There is no ignore list. Fix an advisory by upgrading to, or for a transitive npm package pinning an exact `overrides` entry at, the first version that fixes it. An advisory with no fixed version goes to the decision log, and CI stays red until it is decided.
+- Fix an advisory by upgrading to, or for a transitive npm package pinning an exact `overrides` entry at, the first version that fixes it. An advisory with no fixed version goes to the decision log (`docs/adr/`), and CI stays red until it is decided.
+- The only exception is one the owner decides in an ADR for an advisory with no fixed version: CI then ignores that single advisory ID (`--ignore-vuln <ID>`) until an expiry date. `backend/tests/test_ci_audit_steps.py` lists each exception with its ADR and expiry, and fails on any other ignore or once the date is reached. Current exception: GHSA-fhjh-xqqj-cjf5 (LightGBM 4.7.0), until 2027-01-22, [ADR 0014](docs/adr/0014-lightgbm-audit-exception.md).
 
 ## Known local issues
 
