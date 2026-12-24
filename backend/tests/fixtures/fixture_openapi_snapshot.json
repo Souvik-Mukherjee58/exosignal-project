@@ -159,6 +159,67 @@
         "title": "AnomalyPCAResponse",
         "type": "object"
       },
+      "CensusResponse": {
+        "properties": {
+          "fields": {
+            "description": "Names of the values in each point, in order",
+            "items": {
+              "type": "string"
+            },
+            "title": "Fields",
+            "type": "array"
+          },
+          "first_year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Year"
+          },
+          "last_year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Year"
+          },
+          "points": {
+            "description": "One row per planet with a positive mass and period",
+            "items": {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "type": "array"
+            },
+            "title": "Points",
+            "type": "array"
+          }
+        },
+        "required": ["fields", "points"],
+        "title": "CensusResponse",
+        "type": "object"
+      },
       "ComparisonExplanationResponse": {
         "properties": {
           "differential_waterfall": {
@@ -226,6 +287,52 @@
           "differential_waterfall"
         ],
         "title": "ComparisonExplanationResponse",
+        "type": "object"
+      },
+      "DashboardSummaryResponse": {
+        "properties": {
+          "latest_year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Most recent discovery year in the catalog",
+            "title": "Latest Year"
+          },
+          "methods": {
+            "items": {
+              "$ref": "#/components/schemas/MethodCount"
+            },
+            "title": "Methods",
+            "type": "array"
+          },
+          "planet_types": {
+            "items": {
+              "$ref": "#/components/schemas/PlanetTypeCount"
+            },
+            "title": "Planet Types",
+            "type": "array"
+          },
+          "spotlight": {
+            "description": "Planets of the latest discovery year, by name",
+            "items": {
+              "$ref": "#/components/schemas/SpotlightPlanet"
+            },
+            "title": "Spotlight",
+            "type": "array"
+          },
+          "total_planets": {
+            "minimum": 0.0,
+            "title": "Total Planets",
+            "type": "integer"
+          }
+        },
+        "required": ["total_planets", "methods", "planet_types", "spotlight"],
+        "title": "DashboardSummaryResponse",
         "type": "object"
       },
       "DifferentialWaterfallItem": {
@@ -297,6 +404,152 @@
         "title": "HTTPValidationError",
         "type": "object"
       },
+      "HabitableZoneEdges": {
+        "properties": {
+          "early_mars": {
+            "description": "Optimistic outer edge, AU",
+            "title": "Early Mars",
+            "type": "number"
+          },
+          "maximum_greenhouse": {
+            "description": "Conservative outer edge, AU",
+            "title": "Maximum Greenhouse",
+            "type": "number"
+          },
+          "recent_venus": {
+            "description": "Optimistic inner edge, AU",
+            "title": "Recent Venus",
+            "type": "number"
+          },
+          "runaway_greenhouse": {
+            "description": "Conservative inner edge, AU",
+            "title": "Runaway Greenhouse",
+            "type": "number"
+          }
+        },
+        "required": ["recent_venus", "runaway_greenhouse", "maximum_greenhouse", "early_mars"],
+        "title": "HabitableZoneEdges",
+        "type": "object"
+      },
+      "HabitableZoneResponse": {
+        "properties": {
+          "edges_au": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HabitableZoneEdges"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Kopparapu et al. (2013) edges; null when the star is outside the fit or lacks data"
+          },
+          "hz_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hz Status"
+          },
+          "planet_name": {
+            "title": "Planet Name",
+            "type": "string"
+          },
+          "semi_major_axis": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "AU",
+            "title": "Semi Major Axis"
+          },
+          "stellar_effective_temperature": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Kelvin",
+            "title": "Stellar Effective Temperature"
+          },
+          "stellar_luminosity": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Solar luminosities",
+            "title": "Stellar Luminosity"
+          },
+          "stellar_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stellar Name"
+          }
+        },
+        "required": ["planet_name"],
+        "title": "HabitableZoneResponse",
+        "type": "object"
+      },
+      "HostStarsResponse": {
+        "properties": {
+          "fields": {
+            "description": "Names of the values in each star, in order",
+            "items": {
+              "type": "string"
+            },
+            "title": "Fields",
+            "type": "array"
+          },
+          "stars": {
+            "description": "One row per host star with a temperature and luminosity",
+            "items": {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "type": "array"
+            },
+            "title": "Stars",
+            "type": "array"
+          }
+        },
+        "required": ["fields", "stars"],
+        "title": "HostStarsResponse",
+        "type": "object"
+      },
       "MathematicalInvariants": {
         "properties": {
           "base_margin": {
@@ -320,13 +573,25 @@
             "type": "number"
           }
         },
-        "required": [
-          "base_margin",
-          "sum_shap_margin",
-          "predicted_margin",
-          "reconstruction_error"
-        ],
+        "required": ["base_margin", "sum_shap_margin", "predicted_margin", "reconstruction_error"],
         "title": "MathematicalInvariants",
+        "type": "object"
+      },
+      "MethodCount": {
+        "properties": {
+          "count": {
+            "minimum": 0.0,
+            "title": "Count",
+            "type": "integer"
+          },
+          "method": {
+            "description": "Discovery method as the NASA Exoplanet Archive names it",
+            "title": "Method",
+            "type": "string"
+          }
+        },
+        "required": ["method", "count"],
+        "title": "MethodCount",
         "type": "object"
       },
       "MethodologyWeightsResponse": {
@@ -361,12 +626,7 @@
             "type": "object"
           }
         },
-        "required": [
-          "scoring_config",
-          "weights",
-          "percentages",
-          "total_weight"
-        ],
+        "required": ["scoring_config", "weights", "percentages", "total_weight"],
         "title": "MethodologyWeightsResponse",
         "type": "object"
       },
@@ -869,10 +1129,7 @@
             "title": "Unobserved Rank"
           }
         },
-        "required": [
-          "planet_name",
-          "priority_components"
-        ],
+        "required": ["planet_name", "priority_components"],
         "title": "PlanetDetailResponse",
         "type": "object"
       },
@@ -1390,10 +1647,25 @@
             "title": "Unobserved Rank"
           }
         },
-        "required": [
-          "planet_name"
-        ],
+        "required": ["planet_name"],
         "title": "PlanetResponse",
+        "type": "object"
+      },
+      "PlanetTypeCount": {
+        "properties": {
+          "count": {
+            "minimum": 0.0,
+            "title": "Count",
+            "type": "integer"
+          },
+          "type": {
+            "description": "Size class by radius, else by mass; 'Unknown' when neither is known",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": ["type", "count"],
+        "title": "PlanetTypeCount",
         "type": "object"
       },
       "RecommendationResponse": {
@@ -1610,12 +1882,116 @@
             "title": "Tsm Threshold"
           }
         },
-        "required": [
-          "planet_name",
-          "rank",
-          "priority_score"
-        ],
+        "required": ["planet_name", "rank", "priority_score"],
         "title": "RecommendationResponse",
+        "type": "object"
+      },
+      "SpotlightPlanet": {
+        "properties": {
+          "discovery_method": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Discovery Method"
+          },
+          "discovery_year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Discovery Year"
+          },
+          "distance": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Parsecs",
+            "title": "Distance"
+          },
+          "equilibrium_temperature": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Kelvin",
+            "title": "Equilibrium Temperature"
+          },
+          "orbital_period": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Days",
+            "title": "Orbital Period"
+          },
+          "planet_mass": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Earth masses",
+            "title": "Planet Mass"
+          },
+          "planet_name": {
+            "title": "Planet Name",
+            "type": "string"
+          },
+          "planet_radius": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Earth radii",
+            "title": "Planet Radius"
+          },
+          "planet_type": {
+            "title": "Planet Type",
+            "type": "string"
+          },
+          "stellar_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stellar Name"
+          }
+        },
+        "required": ["planet_name", "planet_type"],
+        "title": "SpotlightPlanet",
         "type": "object"
       },
       "ValidationError": {
@@ -1650,11 +2026,7 @@
             "type": "string"
           }
         },
-        "required": [
-          "loc",
-          "msg",
-          "type"
-        ],
+        "required": ["loc", "msg", "type"],
         "title": "ValidationError",
         "type": "object"
       },
@@ -1750,9 +2122,7 @@
           }
         },
         "summary": "Get Analysis",
-        "tags": [
-          "v1"
-        ]
+        "tags": ["v1"]
       }
     },
     "/api/v1/anomaly-pca": {
@@ -1772,9 +2142,108 @@
           }
         },
         "summary": "Get Anomaly Pca",
-        "tags": [
-          "v1"
-        ]
+        "tags": ["v1"]
+      }
+    },
+    "/api/v1/dashboard/census": {
+      "get": {
+        "description": "Mass and orbital period of every planet that has both, with method and discovery year.",
+        "operationId": "get_census_api_v1_dashboard_census_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CensusResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Census",
+        "tags": ["v1"]
+      }
+    },
+    "/api/v1/dashboard/habitable-zone/{planet_name}": {
+      "get": {
+        "description": "Habitable-zone edges of the planet's host star, and the planet's orbit, for the Goldilocks calculator.",
+        "operationId": "get_habitable_zone_api_v1_dashboard_habitable_zone__planet_name__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "planet_name",
+            "required": true,
+            "schema": {
+              "title": "Planet Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HabitableZoneResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Habitable Zone",
+        "tags": ["v1"]
+      }
+    },
+    "/api/v1/dashboard/host-stars": {
+      "get": {
+        "description": "Effective temperature and luminosity of every host star that has both (an H-R diagram).",
+        "operationId": "get_host_stars_api_v1_dashboard_host_stars_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HostStarsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Host Stars",
+        "tags": ["v1"]
+      }
+    },
+    "/api/v1/dashboard/summary": {
+      "get": {
+        "description": "Totals, discovery-method counts, planet-type counts and the latest year's discoveries.",
+        "operationId": "get_dashboard_summary_api_v1_dashboard_summary_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardSummaryResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Dashboard Summary",
+        "tags": ["v1"]
       }
     },
     "/api/v1/evaluation/benchmark": {
@@ -1817,9 +2286,7 @@
           }
         },
         "summary": "Get Evaluation Benchmark",
-        "tags": [
-          "v1"
-        ]
+        "tags": ["v1"]
       }
     },
     "/api/v1/explain/{planet_name}": {
@@ -1860,9 +2327,7 @@
           }
         },
         "summary": "Get Planet Explanation",
-        "tags": [
-          "v1"
-        ]
+        "tags": ["v1"]
       }
     },
     "/api/v1/methodology/weights": {
@@ -1882,9 +2347,7 @@
           }
         },
         "summary": "Get Methodology Weights",
-        "tags": [
-          "v1"
-        ]
+        "tags": ["v1"]
       }
     },
     "/api/v1/models/ltr/feature-importance": {
@@ -1902,9 +2365,7 @@
           }
         },
         "summary": "Get Ltr Feature Importance",
-        "tags": [
-          "v1"
-        ]
+        "tags": ["v1"]
       }
     },
     "/api/v1/models/ltr/info": {
@@ -1922,9 +2383,7 @@
           }
         },
         "summary": "Get Ltr Info",
-        "tags": [
-          "v1"
-        ]
+        "tags": ["v1"]
       }
     },
     "/api/v1/models/registry/active": {
@@ -1942,9 +2401,7 @@
           }
         },
         "summary": "Get Active Model Version",
-        "tags": [
-          "v1"
-        ]
+        "tags": ["v1"]
       }
     },
     "/api/v1/models/registry/compare": {
@@ -1996,9 +2453,7 @@
           }
         },
         "summary": "Compare Model Versions",
-        "tags": [
-          "v1"
-        ]
+        "tags": ["v1"]
       }
     },
     "/api/v1/models/registry/validate/{version}": {
@@ -2037,9 +2492,7 @@
           }
         },
         "summary": "Validate Model Integrity",
-        "tags": [
-          "v1"
-        ]
+        "tags": ["v1"]
       }
     },
     "/api/v1/models/registry/versions": {
@@ -2057,9 +2510,7 @@
           }
         },
         "summary": "List Registered Versions",
-        "tags": [
-          "v1"
-        ]
+        "tags": ["v1"]
       }
     },
     "/api/v1/planets": {
@@ -2201,9 +2652,7 @@
           }
         },
         "summary": "Get Planets",
-        "tags": [
-          "v1"
-        ]
+        "tags": ["v1"]
       }
     },
     "/api/v1/planets/compare-explain": {
@@ -2257,9 +2706,7 @@
           }
         },
         "summary": "Get Comparison Explanation",
-        "tags": [
-          "v1"
-        ]
+        "tags": ["v1"]
       }
     },
     "/api/v1/planets/{planet_name}": {
@@ -2300,9 +2747,7 @@
           }
         },
         "summary": "Get Planet Details",
-        "tags": [
-          "v1"
-        ]
+        "tags": ["v1"]
       }
     },
     "/api/v1/planets/{planet_name}/explain": {
@@ -2343,9 +2788,7 @@
           }
         },
         "summary": "Get Planet Explanation",
-        "tags": [
-          "v1"
-        ]
+        "tags": ["v1"]
       }
     },
     "/api/v1/recommendations": {
@@ -2439,9 +2882,7 @@
           }
         },
         "summary": "Get Recommendations",
-        "tags": [
-          "v1"
-        ]
+        "tags": ["v1"]
       }
     },
     "/api/v1/system/latency-benchmark": {
@@ -2485,9 +2926,7 @@
           }
         },
         "summary": "Get Latency Benchmark",
-        "tags": [
-          "v1"
-        ]
+        "tags": ["v1"]
       }
     },
     "/api/v1/top-targets": {
@@ -2576,9 +3015,7 @@
           }
         },
         "summary": "Get Top Targets",
-        "tags": [
-          "v1"
-        ]
+        "tags": ["v1"]
       }
     },
     "/api/v1/validation/known-targets": {
@@ -2602,9 +3039,7 @@
           }
         },
         "summary": "Get Known Jwst Targets",
-        "tags": [
-          "v1"
-        ]
+        "tags": ["v1"]
       }
     },
     "/health": {

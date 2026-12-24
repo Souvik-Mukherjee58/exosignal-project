@@ -13,6 +13,7 @@ const TopTargets = lazyWithRetry(() => import('./pages/TopTargets'));
 const PlanetDetail = lazyWithRetry(() => import('./pages/PlanetDetail'));
 const Compare = lazyWithRetry(() => import('./pages/Compare'));
 const Analytics = lazyWithRetry(() => import('./pages/Analytics'));
+const Dashboard = lazyWithRetry(() => import('./pages/Dashboard'));
 const Methodology = lazyWithRetry(() => import('./pages/Methodology'));
 const About = lazyWithRetry(() => import('./pages/About'));
 const Favorites = lazyWithRetry(() => import('./pages/Favorites'));
@@ -23,6 +24,7 @@ const LAZY_PAGES = [
   PlanetDetail,
   Compare,
   Analytics,
+  Dashboard,
   Methodology,
   About,
   Favorites,
@@ -81,6 +83,7 @@ const RoutedPages = () => {
           <Route path="/planet/:planetName" element={<PlanetDetail />} />
           <Route path="/compare" element={<Compare />} />
           <Route path="/analytics" element={<Analytics />} />
+          <Route path="/dashboard" element={<Dashboard />} />
           <Route path="/registry" element={<ModelRegistry />} />
           <Route path="/methodology" element={<Methodology />} />
           <Route path="/about" element={<About />} />

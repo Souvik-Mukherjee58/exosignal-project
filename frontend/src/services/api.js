@@ -173,3 +173,28 @@ export const systemApi = {
 };
 
 export default api;
+
+export const dashboardApi = {
+  getSummary: async (config = {}) => {
+    const response = await api.get('/dashboard/summary', config);
+    return response.data;
+  },
+
+  getCensus: async (config = {}) => {
+    const response = await api.get('/dashboard/census', config);
+    return response.data;
+  },
+
+  getHostStars: async (config = {}) => {
+    const response = await api.get('/dashboard/host-stars', config);
+    return response.data;
+  },
+
+  getHabitableZone: async (planetName, config = {}) => {
+    const response = await api.get(
+      `/dashboard/habitable-zone/${encodeURIComponent(planetName)}`,
+      config
+    );
+    return response.data;
+  },
+};
