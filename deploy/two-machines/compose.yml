@@ -1,0 +1,61 @@
+# Two backend "machines", one Redis and a load balancer, to verify the shared rate limit (docs/design/two-machines.md).
+# Local containers, not a cloud deployment. Driven by scripts/verify_two_machines.py; not for production:
+# Redis has no password and is reachable only inside this file's network.
+
+x-backend: &backend
+  build: ../../backend
+  image: exosignal-backend:two-machines
+  depends_on:
+    redis:
+      condition: service_healthy
+  healthcheck:
+    test: ['CMD', 'curl', '-f', 'http://localhost:8000/ready']
+    interval: 1s
+    timeout: 5s
+    retries: 60
+
+x-environment: &environment
+  WORKERS: '2'
+  RATE_LIMIT_STORE: ${RATE_LIMIT_STORE:-redis}
+  RATE_LIMIT_PER_MINUTE: ${RATE_LIMIT_PER_MINUTE:-30}
+  REDIS_URL: redis://redis:6379/0
+  # Longer than the default 0.25 s: a busy test computer must not turn a slow answer into a fallback.
+  RATE_LIMIT_REDIS_TIMEOUT: '1'
+  # The script names its client in X-Forwarded-For and nginx appends the script's own address: two entries. Behind one
+  # real proxy the value is 1.
+  TRUSTED_PROXY_HOPS: '2'
+
+services:
+  redis:
+    image: redis:7.4.7-alpine
+    command:
+      ['redis-server', '--save', '', '--appendonly', 'no', '--maxmemory-policy', 'noeviction']
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 1s
+      timeout: 5s
+      retries: 60
+
+  backend-1:
+    <<: *backend
+    environment:
+      <<: *environment
+      MACHINE_ID: machine-1
+
+  backend-2:
+    <<: *backend
+    environment:
+      <<: *environment
+      MACHINE_ID: machine-2
+
+  nginx:
+    image: nginx:1.27.3-alpine # the version frontend/Dockerfile uses
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    ports:
+      - '127.0.0.1::80' # a free port on this computer
+    depends_on:
+      backend-1:
+        condition: service_healthy
+      backend-2:
+        condition: service_healthy

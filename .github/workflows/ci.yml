@@ -403,3 +403,28 @@ jobs:
           docker run --rm --user exosignal --entrypoint python \
             -v "$PWD/scripts/check_registry_in_image.py:/tmp/check_registry_in_image.py:ro" \
             exosignal-backend:0.3.0 /tmp/check_registry_in_image.py
+
+  # ──────────────────────────────────────────────────────────────
+  # Two backends, Redis and nginx in local containers (docs/design/two-machines.md). Not a required check.
+  # ──────────────────────────────────────────────────────────────
+  two-machines:
+    name: Two Machines Behind a Load Balancer
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          lfs: true
+
+      - name: Verify the shared limit, a Redis outage and a killed backend, 20 times
+        run: python3 scripts/verify_two_machines.py --repeats 20 --stacks 2 --out two-machines.json
+
+      - name: Upload the measurements
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: two-machines
+          path: two-machines.json
+          if-no-files-found: ignore
+          retention-days: 90

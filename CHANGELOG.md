@@ -9,6 +9,7 @@ Format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), adh
 
 ### Added
 
+- A two-machine check: two backends, Redis and nginx in local containers (`scripts/verify_two_machines.py`, `docs/design/two-machines.md`), and an optional `X-Machine-ID` header (`MACHINE_ID`).
 - `RATE_LIMIT_STORE=redis` (with `REDIS_URL`): one rate limit for several machines, falling back to each machine's own limit while Redis does not answer. Off by default. See `docs/adr/0016-redis-rate-limit.md`.
 - End-to-end tests: the built frontend in a browser against the real backend (`npm run test:e2e`, `docs/design/frontend-e2e.md`).
 - Named log events (field `event`) for rate-limit store failures, promotions, rollbacks and artifacts that do not load, the counter `rate_limit.store_recreated` at `/metrics`, and a runbook that maps each to an action: `docs/runbooks/observability.md`.

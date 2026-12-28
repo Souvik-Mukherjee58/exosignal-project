@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 from typing import Any, FrozenSet, List, Literal, Optional, Union
 
-from pydantic import ModelWrapValidatorHandler, PrivateAttr, SecretStr, field_validator, model_validator
+from pydantic import Field, ModelWrapValidatorHandler, PrivateAttr, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # The one version string of the API (FastAPI metadata, /, /health and /metrics).
@@ -26,6 +26,8 @@ class Settings(BaseSettings):
     # API
     API_V1_STR: str = "/api/v1"
     PORT: int = 8000
+    # Sent as the header X-Machine-ID, to see which of several machines answered. Unset = no header.
+    MACHINE_ID: Optional[str] = Field(default=None, pattern=r"^[A-Za-z0-9._-]{1,64}$")
 
     # CORS (can be a JSON array e.g. '["http://localhost"]' or comma-separated string).
     # Empty = no cross-origin access: a deployment must name its frontend origin explicitly.

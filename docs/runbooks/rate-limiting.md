@@ -86,6 +86,23 @@ their next request and log `rate_limit_redis_up`. No restart is needed.
 
 **Stop using Redis:** set `RATE_LIMIT_STORE=sqlite` and restart.
 
+## Check two machines locally
+
+These are local containers, not a cloud deployment. They need Docker and nothing else:
+
+```
+python scripts/verify_two_machines.py --repeats 1 --stacks 1
+```
+
+The script starts two backends, Redis and nginx, kills Redis and one backend while requests run, prints what one client got, and removes
+the containers. It ends with "All checks held", or with `FAILED:` and what it saw. If it was interrupted, remove what is left:
+`docker compose ls` shows projects named `exosignal-2m-...`; run `docker compose -p <project> down -v` for each.
+
+**Which machine answered?** Set `MACHINE_ID` to a different name on each machine and read the header `X-Machine-ID`. `/metrics` shows one
+worker of one machine per request, so read it several times.
+
+**One machine died:** the other one serves alone and the shared limit still holds. Start the machine again; nothing needs a reset.
+
 ## Reset, and rollback
 
 - Reset every client's window: delete the `.sqlite3` file. On Linux this is safe while the app runs, and the workers create a
