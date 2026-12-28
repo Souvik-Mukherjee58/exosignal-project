@@ -42,6 +42,16 @@ if _fixture_ref.exists():
     ground_truth.CONFIRMED_JWST_ATMOSPHERIC_TARGETS = ground_truth.get_verified_jwst_targets()
 
 
+def pytest_sessionstart(session: pytest.Session) -> None:
+    """Stop before collection when a committed catalog is a Git LFS pointer: test modules read it when imported."""
+    from app.integrity import is_lfs_pointer
+
+    artifacts = Path(__file__).resolve().parent.parent / "artifacts"
+    pointers = [p.relative_to(artifacts).as_posix() for p in artifacts.glob("*/*.parquet") if is_lfs_pointer(p)]
+    if pointers:
+        raise pytest.UsageError(f"Git LFS pointers instead of data: {', '.join(pointers)}. Run 'git lfs pull'.")
+
+
 # --- Rate-limit history per test ---------------------------------------------------------------------------
 # All tests share one app, so one RateLimitingMiddleware instance counts the requests of the whole session, all
 # from the client "testclient". A fast run puts more than its 120 requests/minute into one window, and unrelated

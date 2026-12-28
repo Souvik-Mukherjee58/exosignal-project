@@ -28,6 +28,22 @@ from urllib.parse import urlparse, urlunparse
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = REPO_ROOT / "loadtest" / "capacity.js"
+K6_IMAGE = "grafana/k6:0.55.0"  # pinned: two runs must use the same load generator
+
+
+SLO_P95_MS = 150.0
+SLO_MAX_ERROR_RATE = 0.01
+MIN_ACHIEVED_FRACTION = 0.95
+
+
+def meets_slo(stage: dict) -> bool:
+    """Whether one stage of a capacity curve (run_capacity_curve.stage_from_summary) is inside the budget."""
+    return (
+        stage.get("p95_ms") is not None
+        and stage["p95_ms"] < SLO_P95_MS
+        and (stage.get("error_rate") or 0.0) < SLO_MAX_ERROR_RATE
+        and (stage.get("achieved_rps") or 0.0) >= MIN_ACHIEVED_FRACTION * stage["target_rate_rps"]
+    )
 
 
 def preflight(base_url: str, max_rate: int) -> Optional[str]:
@@ -74,7 +90,7 @@ def k6_command(base_url: str, rate: int, duration: str, summary: Path) -> List[s
             "docker", "run", "--rm",
             "-v", f"{SCRIPT.parent}:/loadtest",
             "-v", f"{summary.parent}:/out",
-            "grafana/k6", "run", "--quiet",
+            K6_IMAGE, "run", "--quiet",
             "-e", f"BASE_URL={docker_url(base_url)}", *env,
             "--summary-export", f"/out/{summary.name}", "/loadtest/capacity.js",
         ]  # fmt: skip
