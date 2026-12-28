@@ -3,6 +3,7 @@
 import numpy as np
 import pandas as pd
 
+from app.habitable_zone import TEFF_MAX, TEFF_MIN, effective_fluxes
 from app.numeric import zero_where_missing
 
 
@@ -132,25 +133,16 @@ class FeatureEngineering:
             np.isfinite(lum)
             & (lum > 0)
             & np.isfinite(teff)
-            & (teff >= 1500)
-            & (teff <= 15000)
+            & (teff >= TEFF_MIN)
+            & (teff <= TEFF_MAX)
             & np.isfinite(sma)
             & (sma > 0)
         )
 
-        t_star = np.where(valid, teff - 5780.0, 0.0)
-
-        # Kopparapu et al. (2013) Table 3 polynomial coefficients [Seff_sun, a, b, c, d]
-        s_rv = 1.776 + 2.136e-4 * t_star + 2.533e-8 * (t_star**2) - 1.332e-11 * (t_star**3) - 3.097e-15 * (t_star**4)
-        s_rg = (
-            1.0385 + 1.2456e-4 * t_star + 1.4612e-8 * (t_star**2) - 7.6345e-12 * (t_star**3) - 1.7511e-15 * (t_star**4)
-        )
-        s_mg = (
-            0.3507 + 5.9578e-5 * t_star + 1.6707e-9 * (t_star**2) - 3.0058e-12 * (t_star**3) - 5.5064e-16 * (t_star**4)
-        )
-        s_em = (
-            0.3207 + 5.4471e-5 * t_star + 1.5275e-9 * (t_star**2) - 2.7109e-12 * (t_star**3) - 4.9364e-16 * (t_star**4)
-        )
+        # One source for the polynomial (app/habitable_zone.py); 5780 K stands in for a star outside the valid range.
+        fluxes = effective_fluxes(np.where(valid, teff, 5780.0))
+        s_rv, s_rg = fluxes["recent_venus"], fluxes["runaway_greenhouse"]
+        s_mg, s_em = fluxes["maximum_greenhouse"], fluxes["early_mars"]
 
         flux_ok = (s_rv > 0) & (s_rg > 0) & (s_mg > 0) & (s_em > 0) & valid
 
