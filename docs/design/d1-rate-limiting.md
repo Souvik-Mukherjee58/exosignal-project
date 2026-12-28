@@ -155,19 +155,21 @@ with real `uvicorn --workers 2` at M2 and M5.
 
 ## Measured
 
-`python scripts/measure_rate_limit.py --out rate-limit.json`, 2026-12-28, AMD Ryzen 7 8840HS (8 cores, 16 threads),
+`python scripts/measure_rate_limit.py --repeats 20 --out rate-limit.json`, 2026-12-28, AMD Ryzen 7 8840HS (8 cores, 16 threads),
 32 GB RAM, Windows 11, Python 3.11.15, real uvicorn workers with one pinned keep-alive connection per worker.
-Allowance: 5 repeats of 240 requests per worker by one client, limit 120. Latency: `GET /`, client side, 5 repeats of
+Allowance: 20 repeats of 240 requests per worker by one client, limit 120. Latency: `GET /`, client side, 20 repeats of
 1,000 requests; the range is over the repeats.
 
-| Store  | Workers | Allowed per repeat      | p50 (ms)  | p95 (ms)  |
-| ------ | ------- | ----------------------- | --------- | --------- |
-| memory | 1       | 120, 120, 120, 120, 120 | 0.67-0.88 | 1.01-1.48 |
-| sqlite | 1       | 120, 120, 120, 120, 120 | 1.31-1.41 | 2.10-2.23 |
-| memory | 2       | 240, 240, 240, 240, 240 | 0.70-0.90 | 1.02-1.64 |
-| sqlite | 2       | 120, 120, 120, 120, 120 | 1.18-1.44 | 1.95-2.28 |
+| Store  | Workers | Allowed         | p50 (ms)  | p95 (ms)  |
+| ------ | ------- | --------------- | --------- | --------- |
+| memory | 1       | 120 in 20 of 20 | 0.66-0.91 | 0.91-1.84 |
+| sqlite | 1       | 120 in 20 of 20 | 1.05-1.90 | 1.83-3.85 |
+| memory | 2       | 240 in 20 of 20 | 0.66-0.96 | 1.10-1.82 |
+| sqlite | 2       | 120 in 20 of 20 | 1.07-1.79 | 1.68-3.00 |
 
-The shared check costs about 0.6 ms at p50 and at most 1.3 ms at p95 here. Part of it is the hop to a worker thread
+Every other multi-process test of the limiter was also run 20 times on that day, and every run passed (440 of 440 tests).
+
+The shared check costs about 0.5 ms at p50 and 0.7 ms at p95 here in the median repeat, and 1.0 ms and 2.3 ms in the worst. Part of it is the hop to a worker thread
 that keeps the event loop free. Not measured: Linux, and Fly's shared CPU.
 
 Why pinned connections: which worker accepts a new connection is up to the kernel. On this machine one worker took
