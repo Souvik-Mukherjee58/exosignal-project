@@ -122,6 +122,7 @@ unverified. After a failed deploy, read `fly logs` for `Refusing to start` and c
 | `RATE_LIMIT_PER_MINUTE` | `fly.toml`    | `120` per client per machine (N machines allow N x)                                                           |
 | `RATE_LIMIT_STORE`      | unset         | `sqlite` (default): the machine's workers share one count                                                     |
 | `REDIS_URL`             | secret, unset | only for `RATE_LIMIT_STORE=redis`: one count for all machines ([ADR 0016](docs/adr/0016-redis-rate-limit.md)) |
+| `MACHINE_ID`            | unset         | with several machines: a different name on each, returned as the header `X-Machine-ID`                        |
 | `VITE_API_URL`          | Vercel env    | `https://<your-backend-app>.fly.dev/api/v1`                                                                   |
 
 Rate limiting needs a writable temp directory (or `RATE_LIMIT_STORE_PATH` on a local disk). Failures, alarms and
