@@ -8,6 +8,8 @@ execute deterministically against known ground truth while the live reference ca
 
 import functools
 import os
+import shutil
+import tempfile
 import weakref
 from pathlib import Path
 from typing import Any, Iterator
@@ -27,12 +29,27 @@ os.environ.setdefault("ENABLE_BENCHMARK_ENDPOINT", "true")
 # the closed default itself is tested in test_deploy_hygiene.py, in a fresh interpreter without this variable.
 os.environ.setdefault("CORS_ORIGINS", '["https://example.org", "https://example.test"]')
 
+# The default rate-limit store is one file per port in the system temp directory, shared by every process on the
+# machine: two test runs at once would count each other's requests. This session gets a file of its own.
+_rate_limit_dir = tempfile.mkdtemp(prefix="exosignal-tests-")
+os.environ.setdefault("RATE_LIMIT_STORE_PATH", str(Path(_rate_limit_dir) / "ratelimit.sqlite3"))
+
 from app.config import settings  # noqa: E402
 from app.ml import ground_truth  # noqa: E402
 
 if _fixture_ref.exists():
     settings.JWST_TARGETS_PATH = _fixture_ref
     ground_truth.CONFIRMED_JWST_ATMOSPHERIC_TARGETS = ground_truth.get_verified_jwst_targets()
+
+
+def pytest_sessionstart(session: pytest.Session) -> None:
+    """Stop before collection when a committed catalog is a Git LFS pointer: test modules read it when imported."""
+    from app.integrity import is_lfs_pointer
+
+    artifacts = Path(__file__).resolve().parent.parent / "artifacts"
+    pointers = [p.relative_to(artifacts).as_posix() for p in artifacts.glob("*/*.parquet") if is_lfs_pointer(p)]
+    if pointers:
+        raise pytest.UsageError(f"Git LFS pointers instead of data: {', '.join(pointers)}. Run 'git lfs pull'.")
 
 
 # --- Rate-limit history per test ---------------------------------------------------------------------------
@@ -64,8 +81,13 @@ _original_rate_limiter_init = _record_rate_limiters()
 
 def pytest_unconfigure(config: pytest.Config) -> None:
     from app.observability import RateLimitingMiddleware
+    from app.rate_limit_store import SQLiteStore
 
     RateLimitingMiddleware.__init__ = _original_rate_limiter_init
+    for limiter in list(_RATE_LIMITERS):
+        if isinstance(limiter._shared, SQLiteStore):
+            limiter._shared.close()  # Windows cannot delete an open file
+    shutil.rmtree(_rate_limit_dir, ignore_errors=True)
 
 
 @pytest.fixture(autouse=True)
@@ -74,4 +96,6 @@ def _fresh_rate_limit_history() -> Iterator[None]:
     for limiter in list(_RATE_LIMITERS):
         with limiter._lock:
             limiter._history.clear()
+        if limiter._shared is not None and hasattr(limiter._shared, "sweep"):
+            limiter._shared.sweep(float("inf"), 0.0)  # every recorded request, in the session's own file
     yield

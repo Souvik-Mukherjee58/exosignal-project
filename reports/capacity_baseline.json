@@ -1,0 +1,371 @@
+{
+  "date": "2026-12-28T07:14:26+00:00",
+  "hardware": "AMD Ryzen 7 8840HS (8 cores, 16 threads), 32 GB RAM, Windows 11, Docker Desktop (16 CPUs, 15.3 GB)",
+  "p95_budget_ms": 150.0,
+  "max_error_rate": 0.01,
+  "seconds_per_rate": 10,
+  "k6": "grafana/k6:0.55.0",
+  "runs": [
+    {
+      "workers": 1,
+      "repeat": 1,
+      "capacity_rps": 75,
+      "stages": [
+        {
+          "target_rate_rps": 25,
+          "achieved_rps": 24.997159887686173,
+          "requests": 250,
+          "error_rate": 0,
+          "dropped_iterations": 0,
+          "p50_ms": 12.476462000000001,
+          "p95_ms": 16.78297755,
+          "p99_ms": 22.36618321999997,
+          "max_ms": 26.959731
+        },
+        {
+          "target_rate_rps": 50,
+          "achieved_rps": 50.04627228888914,
+          "requests": 501,
+          "error_rate": 0,
+          "dropped_iterations": 0,
+          "p50_ms": 12.643749,
+          "p95_ms": 18.998339,
+          "p99_ms": 34.204813,
+          "max_ms": 103.951636
+        },
+        {
+          "target_rate_rps": 75,
+          "achieved_rps": 75.60710428820002,
+          "requests": 751,
+          "error_rate": 0,
+          "dropped_iterations": 0,
+          "p50_ms": 12.329055,
+          "p95_ms": 28.301305999999997,
+          "p99_ms": 60.309453000000005,
+          "max_ms": 91.982594
+        },
+        {
+          "target_rate_rps": 100,
+          "achieved_rps": 99.81493397848985,
+          "requests": 1001,
+          "error_rate": 0,
+          "dropped_iterations": 0,
+          "p50_ms": 115.886194,
+          "p95_ms": 668.630278,
+          "p99_ms": 986.948258,
+          "max_ms": 1176.401215
+        }
+      ]
+    },
+    {
+      "workers": 2,
+      "repeat": 1,
+      "capacity_rps": 125,
+      "stages": [
+        {
+          "target_rate_rps": 25,
+          "achieved_rps": 25.05391183846539,
+          "requests": 251,
+          "error_rate": 0,
+          "dropped_iterations": 0,
+          "p50_ms": 12.775126,
+          "p95_ms": 19.3295075,
+          "p99_ms": 23.355677,
+          "max_ms": 25.861166
+        },
+        {
+          "target_rate_rps": 50,
+          "achieved_rps": 50.02079246029922,
+          "requests": 501,
+          "error_rate": 0,
+          "dropped_iterations": 0,
+          "p50_ms": 12.494527,
+          "p95_ms": 17.923195,
+          "p99_ms": 35.863532,
+          "max_ms": 104.915812
+        },
+        {
+          "target_rate_rps": 75,
+          "achieved_rps": 75.31835341986768,
+          "requests": 751,
+          "error_rate": 0,
+          "dropped_iterations": 0,
+          "p50_ms": 12.463,
+          "p95_ms": 23.037122500000002,
+          "p99_ms": 52.086879999999994,
+          "max_ms": 91.842506
+        },
+        {
+          "target_rate_rps": 100,
+          "achieved_rps": 99.9275682857758,
+          "requests": 1001,
+          "error_rate": 0,
+          "dropped_iterations": 0,
+          "p50_ms": 15.428933,
+          "p95_ms": 31.417067,
+          "p99_ms": 68.708416,
+          "max_ms": 136.388061
+        },
+        {
+          "target_rate_rps": 125,
+          "achieved_rps": 124.43897672114154,
+          "requests": 1251,
+          "error_rate": 0,
+          "dropped_iterations": 0,
+          "p50_ms": 13.746481,
+          "p95_ms": 84.897703,
+          "p99_ms": 178.20227749999998,
+          "max_ms": 253.955181
+        },
+        {
+          "target_rate_rps": 150,
+          "achieved_rps": 150.66406801590176,
+          "requests": 1500,
+          "error_rate": 0,
+          "dropped_iterations": 0,
+          "p50_ms": 33.1941085,
+          "p95_ms": 323.9335752999998,
+          "p99_ms": 423.39263460999996,
+          "max_ms": 488.377524
+        }
+      ]
+    },
+    {
+      "workers": 1,
+      "repeat": 2,
+      "capacity_rps": 75,
+      "stages": [
+        {
+          "target_rate_rps": 25,
+          "achieved_rps": 25.068584188172597,
+          "requests": 251,
+          "error_rate": 0,
+          "dropped_iterations": 0,
+          "p50_ms": 11.107214,
+          "p95_ms": 17.204497500000002,
+          "p99_ms": 27.2789735,
+          "max_ms": 35.128143
+        },
+        {
+          "target_rate_rps": 50,
+          "achieved_rps": 50.310019704111404,
+          "requests": 500,
+          "error_rate": 0,
+          "dropped_iterations": 0,
+          "p50_ms": 14.8262195,
+          "p95_ms": 53.018396299999935,
+          "p99_ms": 199.10573498999995,
+          "max_ms": 254.621681
+        },
+        {
+          "target_rate_rps": 75,
+          "achieved_rps": 74.9135234445346,
+          "requests": 751,
+          "error_rate": 0,
+          "dropped_iterations": 0,
+          "p50_ms": 20.224609,
+          "p95_ms": 29.227443,
+          "p99_ms": 51.2670315,
+          "max_ms": 71.215294
+        },
+        {
+          "target_rate_rps": 100,
+          "achieved_rps": 90.8460613900049,
+          "requests": 972,
+          "error_rate": 0,
+          "dropped_iterations": 29,
+          "p50_ms": 1065.2195225,
+          "p95_ms": 1299.1091766499999,
+          "p99_ms": 1380.7424081699999,
+          "max_ms": 1468.536833
+        }
+      ]
+    },
+    {
+      "workers": 2,
+      "repeat": 2,
+      "capacity_rps": 125,
+      "stages": [
+        {
+          "target_rate_rps": 25,
+          "achieved_rps": 25.065075013765384,
+          "requests": 251,
+          "error_rate": 0,
+          "dropped_iterations": 0,
+          "p50_ms": 13.617377,
+          "p95_ms": 18.575203000000002,
+          "p99_ms": 21.334663499999998,
+          "max_ms": 22.580976
+        },
+        {
+          "target_rate_rps": 50,
+          "achieved_rps": 50.019791888163056,
+          "requests": 501,
+          "error_rate": 0,
+          "dropped_iterations": 0,
+          "p50_ms": 14.454445,
+          "p95_ms": 19.96001,
+          "p99_ms": 57.53133,
+          "max_ms": 150.836979
+        },
+        {
+          "target_rate_rps": 75,
+          "achieved_rps": 75.28465725119058,
+          "requests": 751,
+          "error_rate": 0,
+          "dropped_iterations": 0,
+          "p50_ms": 17.787685,
+          "p95_ms": 24.7117395,
+          "p99_ms": 31.780221500000003,
+          "max_ms": 38.600929
+        },
+        {
+          "target_rate_rps": 100,
+          "achieved_rps": 99.85686011396983,
+          "requests": 1000,
+          "error_rate": 0,
+          "dropped_iterations": 0,
+          "p50_ms": 19.853759,
+          "p95_ms": 37.381244599999995,
+          "p99_ms": 131.53004059999998,
+          "max_ms": 227.118956
+        },
+        {
+          "target_rate_rps": 125,
+          "achieved_rps": 124.46079923063544,
+          "requests": 1251,
+          "error_rate": 0,
+          "dropped_iterations": 0,
+          "p50_ms": 16.697521,
+          "p95_ms": 69.879615,
+          "p99_ms": 138.354601,
+          "max_ms": 180.687619
+        },
+        {
+          "target_rate_rps": 150,
+          "achieved_rps": 148.89582804130885,
+          "requests": 1500,
+          "error_rate": 0,
+          "dropped_iterations": 0,
+          "p50_ms": 34.7570725,
+          "p95_ms": 473.0781466499999,
+          "p99_ms": 729.99765008,
+          "max_ms": 805.174539
+        }
+      ]
+    },
+    {
+      "workers": 1,
+      "repeat": 3,
+      "capacity_rps": 75,
+      "stages": [
+        {
+          "target_rate_rps": 25,
+          "achieved_rps": 25.06218467203575,
+          "requests": 251,
+          "error_rate": 0,
+          "dropped_iterations": 0,
+          "p50_ms": 14.118501,
+          "p95_ms": 19.028924500000002,
+          "p99_ms": 22.254982,
+          "max_ms": 27.788618
+        },
+        {
+          "target_rate_rps": 50,
+          "achieved_rps": 50.198187177235894,
+          "requests": 501,
+          "error_rate": 0,
+          "dropped_iterations": 0,
+          "p50_ms": 14.161691,
+          "p95_ms": 20.668794,
+          "p99_ms": 55.239354,
+          "max_ms": 121.412341
+        },
+        {
+          "target_rate_rps": 75,
+          "achieved_rps": 74.91644702585086,
+          "requests": 751,
+          "error_rate": 0,
+          "dropped_iterations": 0,
+          "p50_ms": 20.35358,
+          "p95_ms": 27.541748,
+          "p99_ms": 45.576162,
+          "max_ms": 78.293783
+        },
+        {
+          "target_rate_rps": 100,
+          "achieved_rps": 98.53592325789909,
+          "requests": 1000,
+          "error_rate": 0,
+          "dropped_iterations": 0,
+          "p50_ms": 137.3761195,
+          "p95_ms": 898.6827989,
+          "p99_ms": 962.28201826,
+          "max_ms": 1004.721744
+        }
+      ]
+    },
+    {
+      "workers": 2,
+      "repeat": 3,
+      "capacity_rps": 100,
+      "stages": [
+        {
+          "target_rate_rps": 25,
+          "achieved_rps": 24.997505788868395,
+          "requests": 250,
+          "error_rate": 0,
+          "dropped_iterations": 0,
+          "p50_ms": 14.106989500000001,
+          "p95_ms": 19.57695785,
+          "p99_ms": 27.001237609999997,
+          "max_ms": 29.968275
+        },
+        {
+          "target_rate_rps": 50,
+          "achieved_rps": 50.33343850995919,
+          "requests": 501,
+          "error_rate": 0,
+          "dropped_iterations": 0,
+          "p50_ms": 14.74527,
+          "p95_ms": 19.53435,
+          "p99_ms": 45.440018,
+          "max_ms": 116.686666
+        },
+        {
+          "target_rate_rps": 75,
+          "achieved_rps": 74.97344212315485,
+          "requests": 751,
+          "error_rate": 0,
+          "dropped_iterations": 0,
+          "p50_ms": 16.970049,
+          "p95_ms": 24.0741255,
+          "p99_ms": 30.6007035,
+          "max_ms": 54.926171
+        },
+        {
+          "target_rate_rps": 100,
+          "achieved_rps": 99.67770848035777,
+          "requests": 1001,
+          "error_rate": 0,
+          "dropped_iterations": 0,
+          "p50_ms": 19.239814,
+          "p95_ms": 42.251817,
+          "p99_ms": 178.620176,
+          "max_ms": 248.078676
+        },
+        {
+          "target_rate_rps": 125,
+          "achieved_rps": 125.28418133990334,
+          "requests": 1251,
+          "error_rate": 0,
+          "dropped_iterations": 0,
+          "p50_ms": 16.254568,
+          "p95_ms": 163.96083199999998,
+          "p99_ms": 238.8353065,
+          "max_ms": 293.977077
+        }
+      ]
+    }
+  ]
+}

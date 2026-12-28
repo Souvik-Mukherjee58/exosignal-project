@@ -115,12 +115,16 @@ unverified. After a failed deploy, read `fly logs` for `Refusing to start` and c
 
 ## Configuration reference
 
-| variable                | where      | value                                                            |
-| :---------------------- | :--------- | :--------------------------------------------------------------- |
-| `CORS_ORIGINS`          | Fly secret | `["https://<your-frontend>.vercel.app"]`                         |
-| `TRUSTED_PROXY_HOPS`    | `fly.toml` | `1` (Fly's proxy appends the client IP to `X-Forwarded-For`)     |
-| `RATE_LIMIT_PER_MINUTE` | `fly.toml` | `120` per client per process (per-process: N machines allow N x) |
-| `VITE_API_URL`          | Vercel env | `https://<your-backend-app>.fly.dev/api/v1`                      |
+| variable                | where      | value                                                        |
+| :---------------------- | :--------- | :----------------------------------------------------------- |
+| `CORS_ORIGINS`          | Fly secret | `["https://<your-frontend>.vercel.app"]`                     |
+| `TRUSTED_PROXY_HOPS`    | `fly.toml` | `1` (Fly's proxy appends the client IP to `X-Forwarded-For`) |
+| `RATE_LIMIT_PER_MINUTE` | `fly.toml` | `120` per client per machine (N machines allow N x)          |
+| `RATE_LIMIT_STORE`      | unset      | `sqlite` (default): the machine's workers share one count    |
+| `VITE_API_URL`          | Vercel env | `https://<your-backend-app>.fly.dev/api/v1`                  |
+
+Rate limiting needs a writable temp directory (or `RATE_LIMIT_STORE_PATH` on a local disk). Failures, alarms and
+rollback: [docs/runbooks/rate-limiting.md](docs/runbooks/rate-limiting.md).
 
 `ENABLE_BENCHMARK_ENDPOINT` is off by default and should stay unset on Fly: `GET /api/v1/system/latency-benchmark`
 then returns 404 and is absent from the OpenAPI schema (the endpoint lets any caller run up to 500 queries). Set it

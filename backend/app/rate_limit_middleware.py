@@ -1,12 +1,14 @@
 """Rate limiting per client IP (docs/design/d1-rate-limiting.md).
 
-By default each worker counts in its own memory (N workers allow N x the limit). With a `store_factory` (settings
-RATE_LIMIT_STORE=sqlite) every worker on the machine counts in one SQLite file, opened on the first rate-limited
-request, with the port that request arrived on in its default name. A check that the shared store cannot answer
-(StoreUnavailable) falls back to the worker's own count, is counted by reason, and is logged once a minute per reason.
+With a `store_factory` (settings RATE_LIMIT_STORE=sqlite, the default) every worker on the machine counts in one SQLite
+file; without one (RATE_LIMIT_STORE=memory) each worker counts alone, so N workers allow N x the limit. The file
+is opened on the first rate-limited request, with the port that request arrived on in its default name. A check that
+the shared store cannot answer (StoreUnavailable) falls back to the worker's own count, is counted by reason, and is
+logged once a minute per reason.
 """
 
 import logging
+import os
 import tempfile
 import threading
 import time
@@ -20,6 +22,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.types import ASGIApp
 
+from app.events import Event, log_event
 from app.log_context import resolve_request_id
 from app.probe_paths import PROBE_AND_DOC_PATHS
 from app.rate_limit_store import Decision, InMemoryStore, SQLiteStore, StoreUnavailable
@@ -76,6 +79,7 @@ class RateLimitingMiddleware(BaseHTTPMiddleware):
         self._limiter: Optional[anyio.CapacityLimiter] = None
         self._open_lock = threading.Lock()
         self._last_logged: Dict[str, float] = {}
+        self._recreated_seen = 0
         self.counters: Dict[str, Any] = {"allowed": 0, "rejected": 0, "fallback_checks": 0, "store_errors": {}}
         self._bucket_counts = [0] * (len(CHECK_SECONDS_BUCKETS) + 1)
         self._check_count = 0
@@ -97,11 +101,13 @@ class RateLimitingMiddleware(BaseHTTPMiddleware):
             cumulative.append({"le": bound, "count": running})
         return {
             "scope": "per_worker",
+            "worker_pid": os.getpid(),  # which worker answered: the counters below are its own
             "store": "sqlite" if self._store_factory is not None else "memory",
             "allowed": self.counters["allowed"],
             "rejected": self.counters["rejected"],
             "fallback_checks": self.counters["fallback_checks"],
             "store_errors": dict(self.counters["store_errors"]),
+            "store_recreated": self._recreated_seen,
             "check_seconds": {"buckets": cumulative, "count": self._check_count, "sum": round(self._check_sum, 6)},
         }
 
@@ -152,7 +158,14 @@ class RateLimitingMiddleware(BaseHTTPMiddleware):
         return self._limiter
 
     def _shared_hit(self, port: int, key: str, limit: int, now: float) -> Decision:
-        return self._shared_store(port).hit(key, limit, now, self.window_seconds)
+        store = self._shared_store(port)
+        decision: Decision = store.hit(key, limit, now, self.window_seconds)
+        recreated = getattr(store, "recreated", 0)
+        if recreated > self._recreated_seen:  # the store's own log line names the files
+            self._recreated_seen = recreated
+            message = "Rate-limit store was corrupt and has been recreated (%d since this worker started)"
+            log_event(logger, logging.ERROR, Event.RATE_LIMIT_STORE_RECREATED, message, recreated)
+        return decision
 
     def _fallback(self, error: StoreUnavailable) -> None:
         errors = self.counters["store_errors"]
@@ -162,7 +175,8 @@ class RateLimitingMiddleware(BaseHTTPMiddleware):
         last = self._last_logged.get(error.reason)
         if last is None or now - last >= self.LOG_EVERY_SECONDS:
             self._last_logged[error.reason] = now
-            logger.warning("Rate-limit store unavailable (%s); counting in this worker only: %s", error.reason, error)
+            message = "Rate-limit store unavailable (%s); counting in this worker only: %s"
+            log_event(logger, logging.WARNING, Event.RATE_LIMIT_STORE_FALLBACK, message, error.reason, error)
 
     async def _check(self, request: Request, key: str, limit: int) -> "tuple[Decision, float]":
         """The decision and the `now` it was made at (the clock of the store that made it)."""

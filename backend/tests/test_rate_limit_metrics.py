@@ -3,6 +3,8 @@
 The counters are the answering worker's own (scope "per_worker"); aggregation across workers is D3's.
 """
 
+import os
+
 from fastapi.testclient import TestClient
 
 from app.main import app
@@ -27,7 +29,8 @@ def test_metrics_report_this_workers_counters_and_check_durations() -> None:
         app.state.rate_limit_per_minute = before
     assert codes.count(429) >= 2
     assert end["scope"] == "per_worker"
-    assert end["store"] == "memory"
+    assert end["store"] == "sqlite"  # the default (docs/adr/0015)
+    assert end["worker_pid"] == os.getpid()
     assert end["allowed"] - start["allowed"] == codes.count(200)
     assert end["rejected"] - start["rejected"] == codes.count(429)
     assert end["fallback_checks"] == start["fallback_checks"]
