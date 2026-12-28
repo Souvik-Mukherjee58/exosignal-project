@@ -19,6 +19,8 @@ import joblib
 _CHUNK_BYTES = 65536
 # What the writer produces (hashlib's hexdigest): exactly 64 lowercase hex characters. Anything else is malformed.
 SHA256_PATTERN = re.compile(r"[0-9a-f]{64}")
+# How a Git LFS pointer file starts: what a clone holds in place of the data until `git lfs pull`.
+_LFS_POINTER_START = b"version https://git-lfs.github.com/spec/"
 
 
 class ArtifactIntegrityError(Exception):
@@ -35,6 +37,12 @@ def sha256_file(path: Union[str, Path]) -> str:
         while chunk := f.read(_CHUNK_BYTES):
             sha.update(chunk)
     return sha.hexdigest()
+
+
+def is_lfs_pointer(path: Union[str, Path]) -> bool:
+    """True if the file is a Git LFS pointer instead of the data it stands for."""
+    with open(path, "rb") as f:
+        return f.read(len(_LFS_POINTER_START)) == _LFS_POINTER_START
 
 
 def parse_sha256(value: Any) -> Optional[str]:
