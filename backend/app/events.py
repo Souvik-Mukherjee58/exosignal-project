@@ -12,6 +12,8 @@ from typing import Any
 class Event(str, Enum):
     RATE_LIMIT_STORE_FALLBACK = "rate_limit_store_fallback"
     RATE_LIMIT_STORE_RECREATED = "rate_limit_store_recreated"
+    RATE_LIMIT_REDIS_DOWN = "rate_limit_redis_down"
+    RATE_LIMIT_REDIS_UP = "rate_limit_redis_up"
     MODEL_PROMOTED = "model_promoted"
     MODEL_ROLLED_BACK = "model_rolled_back"
     MODEL_PROMOTION_FAILED = "model_promotion_failed"
