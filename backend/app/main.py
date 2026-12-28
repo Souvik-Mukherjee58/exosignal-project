@@ -16,6 +16,7 @@ from app.api import v1
 from app.artifacts import ArtifactResolutionError, resolve_active_artifact, verify_required_pickles
 from app.catalog_schema import CatalogSchemaError
 from app.config import APP_VERSION, resolve_artifacts_dir, settings
+from app.events import Event, log_event
 from app.integrity import ArtifactIntegrityError
 from app.log_context import configure_logging
 from app.ml.model_consistency import ExplanationsUnavailable
@@ -37,6 +38,7 @@ from app.probes import (
     root,
 )
 from app.rate_limit_middleware import store_options
+from app.served_version import ServedVersionMiddleware
 from app.services.query_engine import CatalogQueryEngine
 
 # Configure structured logging before anything else
@@ -45,6 +47,7 @@ _log_level = os.environ.get("LOG_LEVEL", settings.LOG_LEVEL)
 configure_logging(level=_log_level, json_output=_json_logs)
 
 logger = logging.getLogger(__name__)
+REFUSED = "Refusing to start: %s (artifacts directory: %s)"
 
 
 @asynccontextmanager
@@ -66,7 +69,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         artifact = resolve_active_artifact(artifacts_dir)
         verify_required_pickles(artifact)
     except (ArtifactResolutionError, ArtifactIntegrityError) as exc:
-        logger.error("Refusing to start: %s (artifacts directory: %s)", exc, artifacts_dir)
+        log_event(logger, logging.ERROR, Event.ARTIFACT_LOAD_FAILED, REFUSED, exc, artifacts_dir)
         raise
     record_promotion_history(artifacts_dir)  # read-only; /metrics model_promotion_history_valid
 
@@ -75,10 +78,11 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         logger.info(f"DuckDB query engine initialized with artifact: {engine.active_version}")
     except CatalogSchemaError as exc:
         # A catalog that does not match its declared schema is never served (docs/adr/0011).
-        logger.error("Refusing to start: %s (artifacts directory: %s)", exc, artifacts_dir)
+        log_event(logger, logging.ERROR, Event.ARTIFACT_LOAD_FAILED, REFUSED, exc, artifacts_dir)
         raise
-    except Exception:
-        logger.exception("Failed to initialize DuckDB query engine on startup (/ready will report 503)")
+    except Exception:  # noqa: BLE001 - logged with traceback; /ready reports it
+        message = "Failed to initialize DuckDB query engine on startup (/ready will report 503)"
+        log_event(logger, logging.ERROR, Event.ARTIFACT_LOAD_FAILED, message, exc_info=True)
 
     try:
         from app.ml.explainability import SHAPExplainer
@@ -180,12 +184,13 @@ async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONR
 # ---------------------------------------------------------------------------
 # Middleware Pipeline
 # Starlette runs the LAST added middleware first, so a request passes through
-# CORS -> Tracing -> RateLimiting -> ETag/Cache -> Gzip -> routes.
+# CORS -> Tracing -> RateLimiting -> ServedVersion -> ETag/Cache -> Gzip -> routes.
 # CORS is outermost so that a browser can also read 429 and 304 responses.
 # ---------------------------------------------------------------------------
 
 app.add_middleware(GZipMiddleware, minimum_size=1000)
 app.add_middleware(ETagCacheMiddleware)
+app.add_middleware(ServedVersionMiddleware)
 app.add_middleware(
     RateLimitingMiddleware,
     requests_per_minute=settings.RATE_LIMIT_PER_MINUTE,
