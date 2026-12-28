@@ -1,13 +1,15 @@
 # D1: Rate limiting across workers
 
-Status: design, before any code (SDE3.md M1). Owner: backend. Linked ADR: written at M7.
+Status: implemented; SQLite is the default since 2026-12-28. Owner: backend. Decision:
+[ADR 0015](../adr/0015-shared-rate-limit-store.md). Operators: [runbook](../runbooks/rate-limiting.md).
 
 ## Problem
 
 `RateLimitingMiddleware` (backend/app/observability.py) keeps a sliding log of request times per client IP in a
 Python dict, one per process. The image starts `uvicorn --workers ${WORKERS:-2}` (backend/Dockerfile), so each
 worker counts only the requests the kernel happened to hand it. The code says so itself: "N workers or instances
-allow N x limit". The real allowance has not been measured: M2 measures it (below) before anything changes.
+allow N x limit". Measured before the change: 2 workers let 240 requests through for a limit of 120 (see
+"Measured").
 
 ## Requirements
 
@@ -20,12 +22,10 @@ Functional:
 - R3 A store failure never turns into a 5xx for the client (see the failure-mode table for what it does instead).
 - R4 The store stays bounded under many distinct clients (100,000 keys tested; its size measured).
 
-Non-functional (measured numbers only; TBD-measure until M2/M5):
+Non-functional (the numbers are in "Measured"):
 
-- N1 Baseline allowance with `--workers 2` and `RATE_LIMIT_PER_MINUTE + 50` requests in 60 s: TBD-measure (M2,
-  5 repeats). Expected near 2x the limit, not assumed.
-- N2 Per-request cost of the shared check, p50/p95, with 2 and 4 processes: TBD-measure (M2 on a prototype of
-  the store, M5 on the final code). The budget is set from that measurement plus a stated margin, in the ADR.
+- N1 The allowance with 2 workers is the limit, not 2x the limit.
+- N2 The per-request cost of the shared check is measured on the final code, and the budget is set from it in the ADR.
 - N3 No new dependency: `sqlite3` is in the standard library.
 
 ## Non-goals
@@ -37,18 +37,18 @@ Non-functional (measured numbers only; TBD-measure until M2/M5):
 
 ## Options
 
-| Option                                                   | Cost per request                          | Complexity                                              | On failure                                                              | Operational burden                                                                                                                                                           |
-| -------------------------------------------------------- | ----------------------------------------- | ------------------------------------------------------- | ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| (a) Divide the limit by the number of workers            | none                                      | trivial                                                 | nothing to fail                                                         | none, but wrong: the kernel does not spread one client's connections evenly, so a client gets anywhere between limit/N and limit, and keep-alive pins a client to one worker |
-| (b) Shared SQLite file (WAL) on the machine's local disk | one short write transaction (TBD-measure) | moderate: one table, one transaction per check, a sweep | the store can be locked, corrupt, read-only or full: each handled below | a file per machine; nothing to run                                                                                                                                           |
-| (c) Edge limit (Fly proxy, a CDN)                        | none in the app                           | configuration outside the repo                          | the edge's behaviour                                                    | new infrastructure or a paid feature: NEEDS-USER                                                                                                                             |
-| (d) Redis                                                | a network round trip                      | a new service, client library and credentials           | Redis down: same choice as (b)                                          | a service to run and secure; rejected unless (b) fails its budget                                                                                                            |
+| Option                                                   | Cost per request                           | Complexity                                              | On failure                                                              | Operational burden                                                                                                                                                           |
+| -------------------------------------------------------- | ------------------------------------------ | ------------------------------------------------------- | ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| (a) Divide the limit by the number of workers            | none                                       | trivial                                                 | nothing to fail                                                         | none, but wrong: the kernel does not spread one client's connections evenly, so a client gets anywhere between limit/N and limit, and keep-alive pins a client to one worker |
+| (b) Shared SQLite file (WAL) on the machine's local disk | one short write transaction (see Measured) | moderate: one table, one transaction per check, a sweep | the store can be locked, corrupt, read-only or full: each handled below | a file per machine; nothing to run                                                                                                                                           |
+| (c) Edge limit (Fly proxy, a CDN)                        | none in the app                            | configuration outside the repo                          | the edge's behaviour                                                    | new infrastructure or a paid feature: NEEDS-USER                                                                                                                             |
+| (d) Redis                                                | a network round trip                       | a new service, client library and credentials           | Redis down: same choice as (b)                                          | a service to run and secure; rejected unless (b) fails its budget                                                                                                            |
 
 ## Decision
 
 (b) for production behind a `RateLimitStore` interface, with `InMemoryStore` (today's behaviour, for development
-and one worker) and `SQLiteStore` (production). The store is chosen by a setting; the default stays in-memory
-until the M5 measurement meets the budget, then production configuration switches it on.
+and one worker) and `SQLiteStore`. The store is chosen by a setting, and `sqlite` is the default: a deployment that
+sets nothing gets the limit it configured.
 
 Window algorithm: keep today's sliding log, so R2 holds exactly: a request is allowed if fewer than `limit` of the
 client's recorded requests are newer than `now - 60 s`, and only allowed requests are recorded. Alternatives:
@@ -108,6 +108,15 @@ the worker's event loop, so a blocked check would stall every request on that wo
 | -------------------------------------------------- | ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------ |
 | A check waits for the write lock on the event loop | latency of an exempt request (`/health`) on the same worker while another process holds the lock | every request on the worker waits, up to the busy timeout per check | `hit()` runs in a worker thread (`anyio.to_thread.run_sync` with a dedicated `CapacityLimiter`), so the loop keeps serving; the limited requests wait for their own check only | test_a_blocked_check_does_not_stall_other_requests (p95 of `/health` during contention, threshold from the measured run) |
 
+Added when SQLite became the default (2026-12-28). Each row was a defect in the first version of the store; its test
+failed before the fix:
+
+| Failure                                                        | What happened                                                                                                                                                                          | Mitigation                                                                                                                   | Test                                                                                                                                            |
+| -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| Several workers find the same corrupt file                     | each moved the file aside, so a worker could move the new good file away and count alone; on Windows the move raised an error that was not a `StoreUnavailable` (a 500 for the client) | opening holds a file lock (`<path>.lock`); the bad file is moved once; every `OSError` while opening is a `StoreUnavailable` | test_processes_that_find_a_corrupt_file_together_still_share_one_limit (x20), test_a_corrupt_file_that_cannot_be_moved_raises_store_unavailable |
+| The file becomes corrupt while the app runs                    | every check fell back until the app restarted                                                                                                                                          | the connection is dropped, and the next check reopens and recreates the file                                                 | test_a_file_that_becomes_corrupt_is_recreated_on_the_next_check                                                                                 |
+| The file is deleted or replaced under a running worker (Linux) | that worker kept counting in the deleted file, apart from the others                                                                                                                   | each check compares the file's device and inode with the ones it opened                                                      | test_a_worker_whose_file_was_deleted_joins_the_new_one                                                                                          |
+
 Why degrade to the local limiter rather than fail open or closed: failing closed turns a disk problem into an
 outage of a read-only catalog API; failing open removes all protection. Degrading keeps today's per-process limit
 (at most N x limit), which is the system's behaviour before D1, and is visible in a counter and an alert.
@@ -122,8 +131,8 @@ worker that answers reports its own); D3 decides whether metrics move to a share
 
 ## Rollout and rollback
 
-A setting selects the store (`RATE_LIMIT_STORE=memory|sqlite`, `RATE_LIMIT_STORE_PATH`). Ship with `memory` as the
-default; switch production to `sqlite` after M5 meets the budget. Rollback: set `memory` and restart; the SQLite
+A setting selects the store (`RATE_LIMIT_STORE=sqlite|memory`, `RATE_LIMIT_STORE_PATH`). It shipped with `memory` as
+the default (2026-12-14) and switched to `sqlite` after the measurement below. Rollback: set `memory` and restart; the SQLite
 file can be deleted at any time (state is ephemeral).
 
 ## Test plan
@@ -144,6 +153,38 @@ with real `uvicorn --workers 2` at M2 and M5.
 - Q2 DECIDED (2026-12-14): deferred to D3. In D1 the counters at `/metrics` are per worker (the worker that
   answers reports its own), and the docs say so.
 
+## Measured
+
+`python scripts/measure_rate_limit.py --out rate-limit.json`, 2026-12-28, AMD Ryzen 7 8840HS (8 cores, 16 threads),
+32 GB RAM, Windows 11, Python 3.11.15, real uvicorn workers with one pinned keep-alive connection per worker.
+Allowance: 5 repeats of 240 requests per worker by one client, limit 120. Latency: `GET /`, client side, 5 repeats of
+1,000 requests; the range is over the repeats.
+
+| Store  | Workers | Allowed per repeat      | p50 (ms)  | p95 (ms)  |
+| ------ | ------- | ----------------------- | --------- | --------- |
+| memory | 1       | 120, 120, 120, 120, 120 | 0.67-0.88 | 1.01-1.48 |
+| sqlite | 1       | 120, 120, 120, 120, 120 | 1.31-1.41 | 2.10-2.23 |
+| memory | 2       | 240, 240, 240, 240, 240 | 0.70-0.90 | 1.02-1.64 |
+| sqlite | 2       | 120, 120, 120, 120, 120 | 1.18-1.44 | 1.95-2.28 |
+
+The shared check costs about 0.6 ms at p50 and at most 1.3 ms at p95 here. Part of it is the hop to a worker thread
+that keeps the event loop free. Not measured: Linux, and Fly's shared CPU.
+
+Why pinned connections: which worker accepts a new connection is up to the kernel. On this machine one worker took
+all 40 of 40 sequential connections in one of six servers, so a burst of new connections can pass a "shared limit" test
+with a single worker doing all the counting.
+
+Tolerance: none while the store answers. Each check that falls back (`fallback_checks` at `/metrics`) counts in its
+worker only, so a full outage of the store allows at most workers x limit, on top of what
+the store had already allowed in that window.
+
 ## Pre-mortem (written before closing D1)
 
-To be filled at M8.
+"This fails in production because ..."
+
+| Cause                                                                                                                                       | Test or limit                                                                                                                                    |
+| ------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| The temp directory is read-only or full, so every check falls back and the limit is per worker again                                        | no 5xx (test_a_store_that_cannot_open_falls_back_and_is_retried); `store_errors` at `/metrics` and one WARNING a minute; runbook                 |
+| Another process holds the write lock for a long time: checks queue on the worker's single check thread, each waiting up to the busy timeout | the event loop stays free (test_a_blocked_check_does_not_stall_other_requests); limit: rate-limited requests are slow until the lock is released |
+| The deployment grows to two machines and the limit doubles                                                                                  | limit: one store per machine; a store shared between machines is a separate design                                                               |
+| `TRUSTED_PROXY_HOPS` is wrong, so every client shares the proxy's address and gets 429                                                      | limit: unchanged by D1; DEPLOY.md sets it for Fly; the runbook's "everyone gets 429" entry                                                       |
