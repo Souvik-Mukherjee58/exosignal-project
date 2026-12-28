@@ -1,12 +1,14 @@
 """Rate limiting per client IP (docs/design/d1-rate-limiting.md).
 
-By default each worker counts in its own memory (N workers allow N x the limit). With a `store_factory` (settings
-RATE_LIMIT_STORE=sqlite) every worker on the machine counts in one SQLite file, opened on the first rate-limited
-request, with the port that request arrived on in its default name. A check that the shared store cannot answer
-(StoreUnavailable) falls back to the worker's own count, is counted by reason, and is logged once a minute per reason.
+With a `store_factory` (settings RATE_LIMIT_STORE=sqlite, the default) every worker on the machine counts in one SQLite
+file; without one (RATE_LIMIT_STORE=memory) each worker counts alone, so N workers allow N x the limit. The file
+is opened on the first rate-limited request, with the port that request arrived on in its default name. A check that
+the shared store cannot answer (StoreUnavailable) falls back to the worker's own count, is counted by reason, and is
+logged once a minute per reason.
 """
 
 import logging
+import os
 import tempfile
 import threading
 import time
@@ -97,6 +99,7 @@ class RateLimitingMiddleware(BaseHTTPMiddleware):
             cumulative.append({"le": bound, "count": running})
         return {
             "scope": "per_worker",
+            "worker_pid": os.getpid(),  # which worker answered: the counters below are its own
             "store": "sqlite" if self._store_factory is not None else "memory",
             "allowed": self.counters["allowed"],
             "rejected": self.counters["rejected"],
