@@ -10,6 +10,7 @@ import shutil
 import sqlite3
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Any, Dict, Iterator, List
 
@@ -26,8 +27,9 @@ from app.main import app
 from app.ml.explainability import SHAPExplainer
 from app.ml.model_registry import ModelRegistry, RegistryConflict
 from app.probes import metrics
-from app.rate_limit_middleware import RateLimitingMiddleware, sqlite_store_factory
+from app.rate_limit_middleware import RateLimitingMiddleware, redis_store_factory, sqlite_store_factory
 from app.services.query_engine import CatalogQueryEngine
+from tests.redis_server import redis_server
 
 BACKEND = Path(__file__).resolve().parents[1]
 RUNBOOK = BACKEND.parent / "docs" / "runbooks" / "observability.md"
@@ -96,6 +98,41 @@ def test_a_corrupt_store_counts_and_logs_the_recovery(tmp_path: Path, events) ->
     assert client.get("/x").status_code == 200
     assert _rate_limit(client)["store_recreated"] == 1
     assert events() == [Event.RATE_LIMIT_STORE_RECREATED]
+
+
+def test_redis_going_away_and_coming_back_are_logged_and_reported(tmp_path: Path, events) -> None:
+    """A real Redis, stopped and started again."""
+    limited = FastAPI()
+    with redis_server() as server:
+        factory = redis_store_factory(server.url, 0.25, sqlite_store_factory(tmp_path / "limit.sqlite3", 0.25))
+        limited.add_middleware(RateLimitingMiddleware, 1000, store_factory=factory, store_name="redis")
+        limited.get("/x")(lambda: {"ok": True})
+        limited.get("/metrics", response_model=None)(metrics)
+        client = TestClient(limited)
+
+        def ask_until(available: int) -> Dict[str, Any]:
+            deadline = time.monotonic() + 30
+            while True:
+                assert client.get("/x").status_code == 200
+                reported = dict(_rate_limit(client)["redis"])
+                if reported["available"] == available:
+                    return reported
+                assert time.monotonic() < deadline
+                time.sleep(0.1)
+
+        ask_until(1)
+        before = events()
+        server.kill()
+        try:
+            down = ask_until(0)
+            assert events() == [*before, Event.RATE_LIMIT_REDIS_DOWN]
+            assert down["fallback_checks"] >= 1 and sum(down["errors"].values()) >= 1
+        finally:
+            server.start()
+        ask_until(1)
+        assert events() == [*before, Event.RATE_LIMIT_REDIS_DOWN, Event.RATE_LIMIT_REDIS_UP]
+    runbook = RUNBOOK.read_text(encoding="utf-8")
+    assert [key for key in down if f"`rate_limit.redis.{key}`" not in runbook] == []
 
 
 # --- Promotion and rollback -------------------------------------------------
