@@ -19,6 +19,12 @@ from typing import Any, Dict, Optional
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "backend"))
 from app.artifacts import resolve_active_artifact  # noqa: E402 - needs the sys.path entry above
+from run_capacity_curve import (  # noqa: E402 - scripts/, like the entry above
+    MIN_ACHIEVED_FRACTION,
+    SLO_MAX_ERROR_RATE,
+    SLO_P95_MS,
+    meets_slo,
+)
 
 
 def find_manifest(workspace_root: Path, manifest_arg: Optional[str] = None) -> Path:
@@ -279,11 +285,6 @@ python scripts/render_readme_results.py
 """
 
 
-SLO_P95_MS = 150.0
-SLO_MAX_ERROR_RATE = 0.01
-MIN_ACHIEVED_FRACTION = 0.95
-
-
 def capacity_section(cap: dict) -> str:
     """Markdown for a capacity curve (scripts/run_capacity_curve.py). Every number comes from the file."""
     lines = [
@@ -301,12 +302,7 @@ def capacity_section(cap: dict) -> str:
     best = None
     for s in cap.get("stages", []):
         achieved = s.get("achieved_rps") or 0.0
-        ok = (
-            s.get("p95_ms") is not None
-            and s["p95_ms"] < SLO_P95_MS
-            and (s.get("error_rate") or 0.0) < SLO_MAX_ERROR_RATE
-            and achieved >= MIN_ACHIEVED_FRACTION * s["target_rate_rps"]
-        )
+        ok = meets_slo(s)
         if ok:
             best = s
         fmt = lambda v, d=1: "—" if v is None else f"{v:.{d}f}"  # noqa: E731

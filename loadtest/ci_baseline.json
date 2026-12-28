@@ -1,0 +1,9 @@
+{
+  "workers": 2,
+  "rate_rps": 50,
+  "seconds": 10,
+  "repeats": 3,
+  "p95_ms": 50.0,
+  "max_ratio": 2.0,
+  "source": "provisional: replaced by measurements from the CI runner"
+}
