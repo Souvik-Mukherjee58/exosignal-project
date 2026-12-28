@@ -22,9 +22,10 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.types import ASGIApp
 
+from app.config import Settings
 from app.log_context import resolve_request_id
 from app.probe_paths import PROBE_AND_DOC_PATHS
-from app.rate_limit_store import Decision, InMemoryStore, SQLiteStore, StoreUnavailable
+from app.rate_limit_store import Decision, InMemoryStore, RateLimitStore, SQLiteStore, StoreUnavailable
 
 logger = logging.getLogger(__name__)
 
@@ -32,7 +33,9 @@ logger = logging.getLogger(__name__)
 # single check 133 ms with 4 processes; 0.25 s is the default busy timeout.
 CHECK_SECONDS_BUCKETS = (0.0001, 0.001, 0.01, 0.1, 0.25, 1.0)
 
-StoreFactory = Callable[[int], Any]  # port -> a store with hit(key, limit, now, window) -> Decision
+REDIS_CHECK_THREADS = 8  # checks one worker sends to Redis at the same time
+
+StoreFactory = Callable[[int], RateLimitStore]  # the port the request arrived on -> the store to count in
 
 
 def default_store_path(port: int) -> Path:
@@ -47,6 +50,25 @@ def sqlite_store_factory(path: Optional[Path], busy_timeout: float) -> StoreFact
         return SQLiteStore(Path(path) if path else default_store_path(port), busy_timeout=busy_timeout)
 
     return make
+
+
+def redis_store_factory(url: str, timeout: float, local: StoreFactory) -> StoreFactory:
+    """A factory for the store shared by all machines, with `local` as each machine's fallback."""
+    from app.rate_limit_redis import FallbackStore, RedisStore  # only a deployment that uses Redis loads its client
+
+    return lambda port: FallbackStore(RedisStore(url, timeout), lambda: local(port))
+
+
+def store_options(settings: Settings) -> Dict[str, Any]:
+    """The middleware's store arguments for the configured RATE_LIMIT_STORE."""
+    if settings.RATE_LIMIT_STORE == "memory":
+        return {}
+    sqlite = sqlite_store_factory(settings.RATE_LIMIT_STORE_PATH, settings.RATE_LIMIT_STORE_BUSY_TIMEOUT)
+    if settings.RATE_LIMIT_STORE == "sqlite":
+        return {"store_factory": sqlite}
+    url = settings.redis_url()
+    shared = redis_store_factory(url, settings.RATE_LIMIT_REDIS_TIMEOUT, local=sqlite)
+    return {"store_factory": shared, "store_name": "redis", "check_threads": REDIS_CHECK_THREADS}
 
 
 class RateLimitingMiddleware(BaseHTTPMiddleware):
@@ -66,6 +88,8 @@ class RateLimitingMiddleware(BaseHTTPMiddleware):
         requests_per_minute: int = 120,
         trusted_proxy_hops: int = 0,
         store_factory: Optional[StoreFactory] = None,
+        store_name: str = "sqlite",
+        check_threads: int = 1,
     ) -> None:
         super().__init__(app)
         self.limit = requests_per_minute
@@ -74,6 +98,8 @@ class RateLimitingMiddleware(BaseHTTPMiddleware):
         self._local = InMemoryStore(max_tracked=self.MAX_TRACKED_CLIENTS)
         self._exempt_paths = PROBE_AND_DOC_PATHS
         self._store_factory = store_factory
+        self._store_name = store_name if store_factory is not None else "memory"
+        self._check_threads = check_threads
         self._shared: Any = None
         self._limiter: Optional[anyio.CapacityLimiter] = None
         self._open_lock = threading.Lock()
@@ -100,12 +126,13 @@ class RateLimitingMiddleware(BaseHTTPMiddleware):
         return {
             "scope": "per_worker",
             "worker_pid": os.getpid(),  # which worker answered: the counters below are its own
-            "store": "sqlite" if self._store_factory is not None else "memory",
+            "store": self._store_name,
             "allowed": self.counters["allowed"],
             "rejected": self.counters["rejected"],
             "fallback_checks": self.counters["fallback_checks"],
             "store_errors": dict(self.counters["store_errors"]),
             "check_seconds": {"buckets": cumulative, "count": self._check_count, "sum": round(self._check_sum, 6)},
+            **({"redis": self._shared.metrics()} if self._store_name == "redis" and self._shared else {}),
         }
 
     # The worker's own counts, under the names tests and tests/conftest.py use.
@@ -149,9 +176,10 @@ class RateLimitingMiddleware(BaseHTTPMiddleware):
 
     def _thread_limiter(self) -> anyio.CapacityLimiter:
         """A dedicated limiter (created on the loop): blocked checks never take threads from the shared pool that
-        sync endpoints use. One token: the store serialises its checks on its own lock anyway."""
+        sync endpoints use. One token for SQLite, which serialises its checks on its own lock anyway; more for Redis,
+        where a check waits for the network."""
         if self._limiter is None:
-            self._limiter = anyio.CapacityLimiter(1)
+            self._limiter = anyio.CapacityLimiter(self._check_threads)
         return self._limiter
 
     def _shared_hit(self, port: int, key: str, limit: int, now: float) -> Decision:

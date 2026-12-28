@@ -20,7 +20,7 @@ import sqlite3
 import threading
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Protocol, Tuple
 
 import filelock
 
@@ -38,6 +38,13 @@ class Decision:
     allowed: bool
     count: int  # the key's recorded requests in the window, after this check
     oldest: Optional[float]  # the oldest of them (the window frees a slot at oldest + window)
+
+
+class RateLimitStore(Protocol):
+    """What the middleware needs of a store: InMemoryStore, SQLiteStore, or app.rate_limit_redis."""
+
+    def hit(self, key: str, limit: int, now: float, window: float) -> Decision:
+        """Check and record one request, atomically; raises StoreUnavailable when the store cannot answer."""
 
 
 class StoreUnavailable(Exception):
