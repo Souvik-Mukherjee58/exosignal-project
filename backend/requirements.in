@@ -14,6 +14,7 @@ lightgbm==4.7.0
 duckdb==2.0.0
 pyarrow==26.0.1
 filelock==4.3.2  # cross-process lock for model registry mutations (docs/adr/0008)
+redis==8.2.1  # shared rate limit across machines, only with RATE_LIMIT_STORE=redis (docs/adr/0016)
 # opentelemetry-api is installed by fastapi without an upper bound. 1.46.0 (released 2026-12-04) does not work with
 # fastapi 0.165.0's telemetry middleware: every request raises
 # "TypeError: get_logger() takes 1 positional argument but 3 positional arguments ... were given".

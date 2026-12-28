@@ -59,6 +59,33 @@ when you are done. More than one in a day points at the disk.
 If unrelated clients are rejected together, they are being counted as one address: `TRUSTED_PROXY_HOPS` does not match the
 number of proxies that append to `X-Forwarded-For` (Fly: 1). Fix the setting and restart.
 
+## Redis (several machines)
+
+With `RATE_LIMIT_STORE=redis` all machines share one count. `/metrics` then has `subsystems.rate_limit.redis`, per worker:
+
+| Field             | Healthy                | Otherwise                                                                   |
+| ----------------- | ---------------------- | --------------------------------------------------------------------------- |
+| `available`       | 1                      | 0: this worker counts on its own machine and tries Redis again every second |
+| `fallback_checks` | not increasing         | requests counted per machine                                                |
+| `errors`          | `{}` or not increasing | see below                                                                   |
+
+Alert when `available` is 0 for more than a minute, or on the log event `rate_limit_redis_down`.
+
+| Error               | Meaning                                     | Action                                                                  |
+| ------------------- | ------------------------------------------- | ----------------------------------------------------------------------- |
+| `redis_unreachable` | refused, or the connection was cut          | is Redis running, and is `REDIS_URL` the current address?               |
+| `redis_timeout`     | no answer within `RATE_LIMIT_REDIS_TIMEOUT` | is Redis overloaded, or in another region?                              |
+| `redis_error`       | Redis refused the command                   | read the Redis log: wrong password, memory full, or a read-only replica |
+
+**During an outage** the API keeps answering, and a client can get the limit once per machine. If that is too much, lower
+`RATE_LIMIT_PER_MINUTE` or run one machine. When Redis is back, the workers return to it by themselves within a second of
+their next request and log `rate_limit_redis_up`. No restart is needed.
+
+**The app does not start** and the error says "needs REDIS_URL": the secret is missing or does not start with `redis://` or
+`rediss://`.
+
+**Stop using Redis:** set `RATE_LIMIT_STORE=sqlite` and restart.
+
 ## Reset, and rollback
 
 - Reset every client's window: delete the `.sqlite3` file. On Linux this is safe while the app runs, and the workers create a

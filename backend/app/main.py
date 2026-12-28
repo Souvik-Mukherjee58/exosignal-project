@@ -37,7 +37,7 @@ from app.probes import (
     record_promotion_history,
     root,
 )
-from app.rate_limit_middleware import sqlite_store_factory
+from app.rate_limit_middleware import store_options
 from app.served_version import ServedVersionMiddleware
 from app.services.query_engine import CatalogQueryEngine
 
@@ -195,11 +195,7 @@ app.add_middleware(
     RateLimitingMiddleware,
     requests_per_minute=settings.RATE_LIMIT_PER_MINUTE,
     trusted_proxy_hops=settings.TRUSTED_PROXY_HOPS,
-    store_factory=(
-        sqlite_store_factory(settings.RATE_LIMIT_STORE_PATH, settings.RATE_LIMIT_STORE_BUSY_TIMEOUT)
-        if settings.RATE_LIMIT_STORE == "sqlite"
-        else None
-    ),
+    **store_options(settings),
 )
 app.add_middleware(RequestTracingMiddleware)
 

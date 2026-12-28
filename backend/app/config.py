@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 from typing import Any, FrozenSet, List, Literal, Optional, Union
 
-from pydantic import ModelWrapValidatorHandler, PrivateAttr, field_validator, model_validator
+from pydantic import ModelWrapValidatorHandler, PrivateAttr, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # The one version string of the API (FastAPI metadata, /, /health and /metrics).
@@ -41,11 +41,16 @@ class Settings(BaseSettings):
     TRUSTED_PROXY_HOPS: int = 0
     # Where the count lives (docs/adr/0015): "sqlite" = one file shared by the workers of this machine, at
     # RATE_LIMIT_STORE_PATH or <temp dir>/exosignal-ratelimit-<port>.sqlite3; "memory" = per worker, so N workers
-    # allow N x the limit.
-    RATE_LIMIT_STORE: Literal["memory", "sqlite"] = "sqlite"
+    # allow N x the limit; "redis" = shared by every machine that uses REDIS_URL, with the SQLite file as the fallback
+    # (docs/adr/0016).
+    RATE_LIMIT_STORE: Literal["memory", "sqlite", "redis"] = "sqlite"
     RATE_LIMIT_STORE_PATH: Optional[Path] = None
     # Seconds a check waits for the store's write lock before falling back to the worker's own count.
     RATE_LIMIT_STORE_BUSY_TIMEOUT: float = 0.25
+    # redis://... or rediss://... (TLS), with its password: a secret, read only for RATE_LIMIT_STORE=redis.
+    REDIS_URL: Optional[SecretStr] = None
+    # Seconds a check waits for Redis to connect, and to answer, before falling back.
+    RATE_LIMIT_REDIS_TIMEOUT: float = 0.25
 
     # Base directory
     BASE_DIR: Path = Path(__file__).resolve().parent.parent
@@ -96,6 +101,13 @@ class Settings(BaseSettings):
     def removed_variables(self) -> FrozenSet[str]:
         """The removed settings (REMOVED_SETTINGS) that this configuration's input set to a non-empty value."""
         return self._removed_variables
+
+    def redis_url(self) -> str:
+        """REDIS_URL, checked. The error never contains the value: it holds a password."""
+        url = self.REDIS_URL.get_secret_value() if self.REDIS_URL else ""
+        if not url.startswith(("redis://", "rediss://")):
+            raise ValueError("RATE_LIMIT_STORE=redis needs REDIS_URL, starting with redis:// or rediss://")
+        return url
 
     @field_validator("CORS_ORIGINS", mode="before")
     @classmethod

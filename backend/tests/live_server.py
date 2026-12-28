@@ -90,7 +90,7 @@ def one_connection_per_worker(port: int, workers: int) -> Iterator[List[WorkerCo
                 for connection in pool.map(lambda _: _try_connect(port), range(8)):
                     if connection is not None and found.setdefault(connection.pid, connection) is not connection:
                         connection.close()
-                # uvicorn closes a connection that was idle for 5 s, which one can be after a slow round
+                # the server closes a connection that was idle too long, which one can be after a slow round
                 for pid in [pid for pid, connection in found.items() if not connection.is_open()]:
                     found.pop(pid).close()
         yield list(found.values())
@@ -138,6 +138,7 @@ def live_server(tmp: Path, workers: int, **env: str) -> Iterator[LiveServer]:
     child_env.update(PYTHONIOENCODING="utf-8", TRUSTED_PROXY_HOPS="1", TMPDIR=str(tmp), TEMP=str(tmp), TMP=str(tmp))
     child_env.update(env)
     command = [sys.executable, "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", str(port)]
+    command += ["--timeout-keep-alive", "60"]  # the default 5 s closes connections while other servers still start
     with log.open("wb") as out:
         process = subprocess.Popen(
             [*command, "--workers", str(workers)], cwd=BACKEND, env=child_env, stdout=out, stderr=subprocess.STDOUT
