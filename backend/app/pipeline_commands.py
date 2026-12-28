@@ -13,6 +13,41 @@ REGISTRY_CLI_ROLLBACK = "use: python -m app.registry_cli rollback --expected-act
 ARTIFACTS_ROOT = Path("artifacts")
 
 
+def argument_parser() -> argparse.ArgumentParser:
+    """The commands and options of python -m app.pipeline."""
+    parser = argparse.ArgumentParser(description="ExoSignal Offline Build Pipeline")
+    subparsers = parser.add_subparsers(dest="command", required=True)
+
+    build_parser = subparsers.add_parser("build", help="Build versioned artifacts from raw data")
+    build_parser.add_argument("--version", type=str, help="Artifact version tag (default: v1_YYYY-MM-DD)")
+    build_parser.add_argument("--raw-path", type=str, help="Path to raw exoplanet CSV")
+    build_parser.add_argument("--artifacts-dir", type=str, default="artifacts", help="Root artifacts directory")
+
+    inspect_parser = subparsers.add_parser("inspect", help="Inspect an artifact version manifest")
+    inspect_parser.add_argument("--version", type=str, help="Artifact version tag to inspect")
+    inspect_parser.add_argument("--artifacts-dir", type=str, default="artifacts", help="Root artifacts directory")
+
+    eval_parser = subparsers.add_parser("evaluate", help="Run ML ranking evaluation benchmark")
+    eval_parser.add_argument("--split", type=str, default="test", choices=["test", "val"], help="Split to evaluate on")
+    eval_parser.add_argument("--artifacts-dir", type=str, default="artifacts", help="Root artifacts directory")
+
+    ltr_parser = subparsers.add_parser("ltr", help="Inspect Learning-to-Rank (LTR) model feature importances")
+    ltr_parser.add_argument("--version", type=str, help="Artifact version tag to inspect")
+    ltr_parser.add_argument("--artifacts-dir", type=str, default="artifacts", help="Root artifacts directory")
+
+    # Model Registry CLI
+    reg_parser = subparsers.add_parser("registry", help="Model registry management")
+    reg_parser.add_argument(
+        "action", choices=["list", "validate", "compare", "rollback"], help="Registry action to perform"
+    )
+    reg_parser.add_argument("--version", type=str, help="Version tag for validate action")
+    reg_parser.add_argument("--version-a", type=str, help="First version for compare")
+    reg_parser.add_argument("--version-b", type=str, help="Second version for compare")
+    reg_parser.add_argument("--reason", type=str, default="", help="Reason for rollback")
+    reg_parser.add_argument("--artifacts-dir", type=str, default="artifacts", help="Root artifacts directory")
+    return parser
+
+
 def inspect_artifacts(version: Optional[str] = None, artifacts_dir: Optional[Path] = None) -> None:
     """Inspect active or specified artifact version."""
     artifacts_dir = artifacts_dir or ARTIFACTS_ROOT
