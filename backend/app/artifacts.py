@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, Mapping, Tuple
 
 from app.config import settings
-from app.integrity import parse_sha256, verify_file
+from app.integrity import is_lfs_pointer, parse_sha256, verify_file
 from app.ml.registry_reads import ENTRY_FILE, POINTER_FILE, VERSION_PATTERN
 
 # Everything the served app needs from a version directory. The engine alone needs only the catalog.
@@ -46,10 +46,14 @@ class ActiveArtifact:
     pickle_problems: Mapping[str, str] = field(default_factory=dict, hash=False)
 
     def file(self, name: str) -> Path:
-        """A file of this version; ArtifactResolutionError when it is missing."""
+        """A file of this version; ArtifactResolutionError when it is missing or only a Git LFS pointer to the data."""
         path = self.version_dir / name
         if not path.is_file():
             raise ArtifactResolutionError(f"version {self.version!r} lacks the required file {name!r}")
+        if is_lfs_pointer(path):
+            raise ArtifactResolutionError(
+                f"{name!r} of version {self.version!r} is a Git LFS pointer, not the data: run 'git lfs pull'"
+            )
         return path
 
     def expected_sha256(self, name: str) -> str:
