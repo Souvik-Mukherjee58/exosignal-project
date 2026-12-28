@@ -37,6 +37,7 @@ from app.probes import (
     root,
 )
 from app.rate_limit_middleware import sqlite_store_factory
+from app.served_version import ServedVersionMiddleware
 from app.services.query_engine import CatalogQueryEngine
 
 # Configure structured logging before anything else
@@ -180,12 +181,13 @@ async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONR
 # ---------------------------------------------------------------------------
 # Middleware Pipeline
 # Starlette runs the LAST added middleware first, so a request passes through
-# CORS -> Tracing -> RateLimiting -> ETag/Cache -> Gzip -> routes.
+# CORS -> Tracing -> RateLimiting -> ServedVersion -> ETag/Cache -> Gzip -> routes.
 # CORS is outermost so that a browser can also read 429 and 304 responses.
 # ---------------------------------------------------------------------------
 
 app.add_middleware(GZipMiddleware, minimum_size=1000)
 app.add_middleware(ETagCacheMiddleware)
+app.add_middleware(ServedVersionMiddleware)
 app.add_middleware(
     RateLimitingMiddleware,
     requests_per_minute=settings.RATE_LIMIT_PER_MINUTE,
