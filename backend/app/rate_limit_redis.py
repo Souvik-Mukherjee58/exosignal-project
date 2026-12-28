@@ -19,6 +19,7 @@ import redis
 from redis.backoff import NoBackoff
 from redis.retry import Retry
 
+from app.events import Event, log_event
 from app.rate_limit_store import Decision, RateLimitStore, StoreUnavailable
 
 logger = logging.getLogger(__name__)
@@ -107,7 +108,7 @@ class FallbackStore:
                 self._logged_at = now
         if log:
             message = "Redis does not answer (%s): the rate limit is per machine until it does"
-            logger.warning(message, error, extra={"event": "rate_limit_redis_down"})
+            log_event(logger, logging.WARNING, Event.RATE_LIMIT_REDIS_DOWN, message, error)
 
     def _answered(self) -> None:
         if not self._down:
@@ -115,7 +116,8 @@ class FallbackStore:
         with self._lock:
             was_down, self._down, self._logged_at = self._down, False, float("-inf")
         if was_down:
-            logger.warning("Redis answers again: the rate limit is shared", extra={"event": "rate_limit_redis_up"})
+            message = "Redis answers again: the rate limit is shared"
+            log_event(logger, logging.WARNING, Event.RATE_LIMIT_REDIS_UP, message)
 
     def hit(self, key: str, limit: int, now: float, window: float) -> Decision:
         if self._may_ask_shared():
