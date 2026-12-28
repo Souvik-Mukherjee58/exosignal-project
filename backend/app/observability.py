@@ -17,6 +17,7 @@ from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoin
 from starlette.requests import Request
 from starlette.responses import Response
 
+from app.config import settings
 from app.log_context import (
     UNEXPECTED_ERROR_MESSAGE,
     build_error_response,
@@ -87,6 +88,8 @@ class RequestTracingMiddleware(BaseHTTPMiddleware):
         # Attach response headers
         response.headers["X-Request-ID"] = request_id
         response.headers["X-Process-Time"] = f"{duration_ms:.2f}ms"
+        if settings.MACHINE_ID:
+            response.headers["X-Machine-ID"] = settings.MACHINE_ID
 
         # Log completion
         log_level = logging.WARNING if duration_ms > self.SLOW_REQUEST_THRESHOLD_MS else logging.INFO
