@@ -48,6 +48,9 @@ between a third and two thirds, not double.
 
 The Fly machine in `backend/fly.toml` has one shared CPU and was not measured. Expect less there.
 
+On the CI runner (GitHub `ubuntu-latest`, 2026-12-28) the smoke test measured a p95 of 9.9 to 10.1 ms, 10.6 to 10.9 ms and 8.7
+to 9.2 ms in three runs. The baseline is 10 ms and the job fails above 2.5 times that, 25 ms.
+
 The smoke test was checked against a deliberately slower image (10 ms of extra CPU each time a request asks for the query
 engine). It passed the normal image (median p95 19.4 ms) and failed the slow one (283.7 ms).
 
