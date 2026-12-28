@@ -8,18 +8,16 @@ Hashes are compared between runs of this test; none is written here.
 import hashlib
 import json
 import os
-import pickle
 import shutil
 import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Dict
 
 import pytest
 from pipeline_child import AFTER_COMPLETE, BEFORE_COMPLETE, CRASH
 
-from app import pipeline
 from app.artifacts import resolve_active_artifact, verify_required_pickles
 from app.services.query_engine import CatalogQueryEngine
 
@@ -54,19 +52,13 @@ def _published(artifacts: Path) -> Dict[str, str]:
 
 @pytest.fixture(scope="module")
 def reference(tmp_path_factory) -> Reference:
+    """Built in its own process, as `python -m app.pipeline build` is: how pickle writes two equal strings depends on
+    what the process did before (docs/design/d5-pipeline-crash-safety.md, Limits)."""
     root = tmp_path_factory.mktemp("reference")
-    captured: List[Any] = []
-    real = pipeline.RankingBenchmarkSuite.run_benchmark
-
-    def capture(self: Any, *args: Any, **kwargs: Any) -> Any:
-        captured.append(real(self, *args, **kwargs))
-        return captured[-1]
-
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(pipeline.RankingBenchmarkSuite, "run_benchmark", capture)
-        pipeline.build_artifacts(version="v_live", raw_path=str(RAW), artifacts_dir=root / "artifacts")
-    (root / "report.pickle").write_bytes(pickle.dumps(captured[-1]))
-    return Reference(root / "artifacts", root / "report.pickle")
+    built = Reference(root / "artifacts", root / "report.pickle")
+    first = _build(built, built.artifacts, "v_live")
+    assert first.returncode == 0, first.stderr
+    return built
 
 
 @pytest.fixture

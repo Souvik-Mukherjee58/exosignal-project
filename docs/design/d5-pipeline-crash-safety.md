@@ -57,7 +57,10 @@ Limits:
 
 - A version built before this change has a `model.joblib` with random bytes in it, so building it again under the same name
   is refused even from the same input.
-- Equal bytes are promised for the same input, code, library versions and platform. Another platform was not measured.
+- Equal bytes are promised for the same input, code, library versions and platform, when each build is its own process, as
+  `python -m app.pipeline build` is. A build started inside a process that has already done other work can write the same
+  model a few bytes differently: pickle stores two equal strings once or twice, depending on whether they are one object in
+  memory. Such a rebuild is refused, not published.
 - Power loss is not tested. The tests kill the process; the syncs cover power loss by design.
 
 ## Before and after

@@ -2,8 +2,8 @@
 
 Usage: python tests/pipeline_child.py <artifacts_dir> <version> <raw.csv> <report.pickle> <kill point, or "none">
 Runs the real build pipeline and dies at the kill point with the exit code CRASH: no cleanup runs, like a killed process.
-Only the ranking benchmark is replaced, by the report that the reference build of the test computed: it takes 14 of the
-build's 15 seconds and writes no file itself.
+Only the ranking benchmark is replaced, by the recorded report: it takes 14 of the build's 15 seconds and writes no file
+itself. If the report file does not exist, the real benchmark runs and is recorded there.
 """
 
 import os
@@ -44,8 +44,18 @@ def main() -> None:
     from app.ml.model_registry import ModelRegistry
 
     artifacts, version, raw, report, point = sys.argv[1:]
-    recorded = pickle.loads(Path(report).read_bytes())  # written by the test itself
-    pipeline.RankingBenchmarkSuite.run_benchmark = lambda self, *a, **k: recorded
+    if Path(report).exists():
+        recorded = pickle.loads(Path(report).read_bytes())  # written by this script, below
+        pipeline.RankingBenchmarkSuite.run_benchmark = lambda self, *a, **k: recorded
+    else:
+        run_benchmark = pipeline.RankingBenchmarkSuite.run_benchmark
+
+        def run_and_record(self, *args, **kwargs):
+            result = run_benchmark(self, *args, **kwargs)
+            Path(report).write_bytes(pickle.dumps(result))
+            return result
+
+        pipeline.RankingBenchmarkSuite.run_benchmark = run_and_record
 
     if point == "model_torn":
         pipeline.PriorityRanker.save = torn(pipeline.PriorityRanker.save, lambda self, path: path)
