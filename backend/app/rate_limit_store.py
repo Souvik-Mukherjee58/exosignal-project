@@ -6,8 +6,13 @@ process's dict (each uvicorn worker has its own); `SQLiteStore` is one SQLite fi
 worker on the machine, where each check is one `BEGIN IMMEDIATE` transaction, so two processes cannot both take the
 last slot. A store that cannot answer raises `StoreUnavailable` with a reason; the middleware then falls back to its
 own in-memory store.
+
+The SQLite file is disposable: one that is corrupt, at open or later, is moved aside and recreated, and one that was
+deleted or replaced under a running worker is reopened, so workers never keep counting in different files. Opening
+holds a file lock (`<path>.lock`), so workers that find the same bad file recover it once.
 """
 
+import contextlib
 import datetime
 import logging
 import os
@@ -15,7 +20,9 @@ import sqlite3
 import threading
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
+
+import filelock
 
 logger = logging.getLogger(__name__)
 
@@ -40,7 +47,7 @@ class StoreUnavailable(Exception):
 
 
 def classify_error(error: BaseException) -> str:
-    """A short reason for a SQLite error: locked, readonly, full, unavailable or error."""
+    """A short reason for a SQLite error: locked, readonly, full, unavailable, corrupt or error."""
     message = str(error).lower()
     if "locked" in message or "busy" in message:
         return "locked"
@@ -50,6 +57,8 @@ def classify_error(error: BaseException) -> str:
         return "full"
     if "unable to open" in message:
         return "unavailable"
+    if "malformed" in message or "not a database" in message:
+        return "corrupt"
     return "error"
 
 
@@ -103,7 +112,15 @@ class SQLiteStore:
         self.recreated = 0
         self._checks = 0
         self._lock = threading.Lock()
-        self._conn = self._open()
+        self._identity: Optional[Tuple[int, int]] = None
+        self._conn: Optional[sqlite3.Connection] = self._open()
+
+    def _file_identity(self) -> Optional[Tuple[int, int]]:
+        try:
+            found = os.stat(self.path)
+        except OSError:
+            return None
+        return found.st_dev, found.st_ino
 
     def _connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(self.path, timeout=self.busy_timeout, isolation_level=None, check_same_thread=False)
@@ -121,26 +138,51 @@ class SQLiteStore:
         return conn
 
     def _open(self) -> sqlite3.Connection:
+        """Open the file, one process at a time; whatever goes wrong is a StoreUnavailable, never another error."""
         try:
-            return self._connect()
-        except sqlite3.OperationalError as error:
+            with filelock.FileLock(f"{self.path}.lock", timeout=max(1.0, self.busy_timeout)):
+                try:
+                    conn = self._connect()
+                except sqlite3.OperationalError:
+                    raise
+                except sqlite3.DatabaseError as error:  # not a database, or corrupt: state is ephemeral, start again
+                    self._move_aside(error)
+                    conn = self._connect()
+                self._identity = self._file_identity()
+                return conn
+        except filelock.Timeout as error:
+            raise StoreUnavailable("locked", str(error)) from error
+        except sqlite3.Error as error:
             raise StoreUnavailable(classify_error(error), str(error)) from error
-        except sqlite3.DatabaseError as error:  # not a database, or corrupt: state is ephemeral, start again
-            stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
-            aside = self.path.with_name(f"{self.path.name}.corrupt-{stamp}")
-            os.replace(self.path, aside)
-            for suffix in ("-wal", "-shm"):
-                Path(f"{self.path}{suffix}").unlink(missing_ok=True)
-            self.recreated += 1
-            logger.error("Rate-limit store %s was unreadable (%s): moved to %s and recreated", self.path, error, aside)
-            try:
-                return self._connect()
-            except sqlite3.Error as again:
-                raise StoreUnavailable(classify_error(again), str(again)) from again
+        except OSError as error:  # the directory or the bad file cannot be written (Windows: open elsewhere)
+            raise StoreUnavailable("unavailable", str(error)) from error
+
+    def _move_aside(self, error: sqlite3.DatabaseError) -> None:
+        stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+        aside = self.path.with_name(f"{self.path.name}.corrupt-{stamp}")
+        os.replace(self.path, aside)
+        for suffix in ("-wal", "-shm"):
+            Path(f"{self.path}{suffix}").unlink(missing_ok=True)
+        self.recreated += 1
+        logger.error("Rate-limit store %s was unreadable (%s): moved to %s and recreated", self.path, error, aside)
+
+    def _connection(self) -> sqlite3.Connection:
+        """The open connection; reopened after corruption, or if the file was deleted or replaced (caller holds the
+        lock)."""
+        if self._conn is not None and self._file_identity() != self._identity:
+            self._disconnect()
+        if self._conn is None:
+            self._conn = self._open()
+        return self._conn
+
+    def _disconnect(self) -> None:
+        if self._conn is not None:
+            self._conn.close()
+            self._conn = None
 
     def hit(self, key: str, limit: int, now: float, window: float) -> Decision:
         with self._lock:
-            conn = self._conn
+            conn = self._connection()
             try:
                 conn.execute("BEGIN IMMEDIATE")
                 try:
@@ -155,28 +197,33 @@ class SQLiteStore:
                     conn.execute("COMMIT")
                 except BaseException:
                     if conn.in_transaction:
-                        conn.execute("ROLLBACK")
+                        with contextlib.suppress(sqlite3.Error):  # report the first error, not the rollback's
+                            conn.execute("ROLLBACK")
                     raise
             except sqlite3.Error as error:
-                raise StoreUnavailable(classify_error(error), str(error)) from error
+                reason = classify_error(error)
+                if reason == "corrupt":
+                    self._disconnect()  # the next check opens the file again, which recreates it
+                raise StoreUnavailable(reason, str(error)) from error
             self._checks += 1
         if self.sweep_every and self._checks % self.sweep_every == 0:
-            self.sweep(now, window)
+            with contextlib.suppress(StoreUnavailable):  # this check is decided; a later sweep catches up
+                self.sweep(now, window)
         return Decision(allowed, count, oldest)
 
     def sweep(self, now: float, window: float) -> None:
         """Delete every expired row (all keys); keeps the file bounded by (keys in the window) x limit rows."""
         with self._lock:
             try:
-                self._conn.execute("DELETE FROM hits WHERE ts <= ?", (now - window,))
+                self._connection().execute("DELETE FROM hits WHERE ts <= ?", (now - window,))
             except sqlite3.Error as error:
                 raise StoreUnavailable(classify_error(error), str(error)) from error
 
     def size(self) -> int:
         with self._lock:
-            (rows,) = self._conn.execute("SELECT COUNT(*) FROM hits").fetchone()
+            (rows,) = self._connection().execute("SELECT COUNT(*) FROM hits").fetchone()
             return int(rows)
 
     def close(self) -> None:
         with self._lock:
-            self._conn.close()
+            self._disconnect()
