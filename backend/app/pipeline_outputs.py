@@ -3,6 +3,7 @@
 import datetime
 import json
 import logging
+import shutil
 from pathlib import Path
 from typing import Any, Dict, Optional
 
@@ -12,7 +13,18 @@ import pandas as pd
 from app.config import settings
 from app.ml.ltr_model import PriorityRanker
 from app.ml.pca_projection import project_catalog
+from app.pipeline_publish import atomic_path
 from app.services.priority_components import to_csv_ready
+
+# The files write_benchmark_report writes.
+REPORT_FILES = (
+    "evaluation.json",
+    "benchmark_report.json",
+    "EVALUATION.md",
+    "benchmark_report.md",
+    "BENCHMARK_EVALUATION.md",
+    "MODEL_SELECTION.md",
+)
 
 # Leaderboard metrics copied to the model registry (names as in evaluation.json; the registry page reads them).
 REGISTRY_METRICS = ("ap", "ap_ci95", "ndcg@10", "ndcg@25", "map", "precision@10", "recall@50", "pr_auc")
@@ -70,9 +82,9 @@ def write_precomputed(version_dir: Path, scored_df: pd.DataFrame) -> None:
 def write_legacy_csv(scored_df: pd.DataFrame) -> None:
     """The legacy processed CSV, kept for backward compatibility."""
     legacy_processed_path = Path(settings.PROCESSED_DATA_DIR) / "processed_exoplanets.csv"
-    legacy_processed_path.parent.mkdir(parents=True, exist_ok=True)
     # Parquet keeps the typed struct; pandas would write the dict's Python repr, so CSV gets JSON explicitly.
-    to_csv_ready(scored_df).to_csv(legacy_processed_path, index=False)
+    with atomic_path(legacy_processed_path) as tmp:
+        to_csv_ready(scored_df).to_csv(tmp, index=False)
 
 
 def build_manifest(
@@ -128,12 +140,16 @@ def write_root_importances(
     artifacts_dir: Path, prod_model: PriorityRanker, ltr_model_a: PriorityRanker, ltr_model_b: PriorityRanker
 ) -> None:
     """Copies of the three feature-importance files in the root artifacts directory."""
-    with open(artifacts_dir / "ltr_feature_importance.json", "w") as f:
-        json.dump(prod_model.feature_importances, f, indent=2)
-    with open(artifacts_dir / "ltr_feature_importance_a.json", "w") as f:
-        json.dump(ltr_model_a.feature_importances, f, indent=2)
-    with open(artifacts_dir / "ltr_feature_importance_b.json", "w") as f:
-        json.dump(ltr_model_b.feature_importances, f, indent=2)
+    for suffix, model in (("", prod_model), ("_a", ltr_model_a), ("_b", ltr_model_b)):
+        with atomic_path(artifacts_dir / f"ltr_feature_importance{suffix}.json") as tmp, open(tmp, "w") as f:
+            json.dump(model.feature_importances, f, indent=2)
+
+
+def copy_reports(version_dir: Path, artifacts_dir: Path) -> None:
+    """Copies of the version's evaluation reports in the root artifacts directory."""
+    for name in REPORT_FILES:
+        with atomic_path(artifacts_dir / name) as tmp:
+            shutil.copyfile(version_dir / name, tmp)
 
 
 def register_and_promote(

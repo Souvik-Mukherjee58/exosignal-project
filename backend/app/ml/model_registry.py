@@ -33,6 +33,7 @@ from typing import Any, Dict, List, Optional
 
 from filelock import FileLock
 
+from app.events import Event, log_event
 from app.ml.promotion_history import (
     HISTORY_FILE,
     HistoryBroken,
@@ -50,7 +51,7 @@ from app.ml.registry_reads import ENTRY_FILE, LOCK_FILE, RegistryReader
 from app.ml.registry_recovery import recover_locked
 from app.ml.registry_txn import PromotionNotPerformed as PromotionNotPerformed
 from app.ml.registry_txn import RegistryConflict as RegistryConflict
-from app.ml.registry_txn import check_expected_active, promote_locked
+from app.ml.registry_txn import change_reported, check_expected_active, promote_locked
 
 logger = logging.getLogger(__name__)
 
@@ -172,8 +173,9 @@ class ModelRegistry(RegistryReader):
         commit changes nothing; after it the promotion is live, and an incomplete record is completed by recovery.
         With `expected_active`, it raises RegistryConflict, writing nothing, unless that version is active.
         """
-        with self._lock():
+        with change_reported(version), self._lock():
             self._promote_locked(version, reason, actor=actor, expected_active=expected_active)
+        log_event(logger, logging.INFO, Event.MODEL_PROMOTED, "Promoted %s", version)
 
     def rollback(self, reason: str = "", actor: str = "", expected_active: Optional[str] = None) -> Optional[str]:
         """
@@ -181,13 +183,15 @@ class ModelRegistry(RegistryReader):
 
         Returns the version rolled back to, or None, with nothing written, when the stack has one entry.
         """
-        with self._lock():
+        with change_reported("the previous version"), self._lock():
             self._recover_locked()
             check_expected_active(self, expected_active)
             target = self._rollback_target_locked()
             if target is not None:
                 self._promote_locked(target, reason=f"ROLLBACK: {reason}", action="rollback", actor=actor)
-            return target
+        if target is not None:
+            log_event(logger, logging.WARNING, Event.MODEL_ROLLED_BACK, "Rolled back to %s", target)
+        return target
 
     def _rollback_target_locked(self) -> Optional[str]:
         """The version below the stack's top; None if there is none. Refuses a history that does not verify."""
@@ -204,9 +208,10 @@ class ModelRegistry(RegistryReader):
     def rollback_past_broken_history(self, version: str, expected_active: str, reason: str, actor: str = "") -> None:
         """Incident path (decision D2-Q2): roll back to `version` when the history is broken; the broken file is moved
         aside, never deleted, and a new chain starts (app/ml/registry_incident.py)."""
-        with self._lock():
+        with change_reported(version), self._lock():
             self._recover_locked()
             incident_rollback_locked(self, version, expected_active, reason, actor)
+        log_event(logger, logging.WARNING, Event.MODEL_ROLLED_BACK, "Rolled back to %s past a broken history", version)
 
     def recover(self) -> None:
         """Complete or abort a transaction interrupted by a crash (every mutation also does this first)."""

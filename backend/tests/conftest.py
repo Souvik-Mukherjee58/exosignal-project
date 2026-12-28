@@ -8,6 +8,8 @@ execute deterministically against known ground truth while the live reference ca
 
 import functools
 import os
+import shutil
+import tempfile
 import weakref
 from pathlib import Path
 from typing import Any, Iterator
@@ -26,6 +28,11 @@ os.environ.setdefault("ENABLE_BENCHMARK_ENDPOINT", "true")
 # CORS is closed by default, as in production. The tests that send an Origin header need these two origins allowed;
 # the closed default itself is tested in test_deploy_hygiene.py, in a fresh interpreter without this variable.
 os.environ.setdefault("CORS_ORIGINS", '["https://example.org", "https://example.test"]')
+
+# The default rate-limit store is one file per port in the system temp directory, shared by every process on the
+# machine: two test runs at once would count each other's requests. This session gets a file of its own.
+_rate_limit_dir = tempfile.mkdtemp(prefix="exosignal-tests-")
+os.environ.setdefault("RATE_LIMIT_STORE_PATH", str(Path(_rate_limit_dir) / "ratelimit.sqlite3"))
 
 from app.config import settings  # noqa: E402
 from app.ml import ground_truth  # noqa: E402
@@ -74,8 +81,13 @@ _original_rate_limiter_init = _record_rate_limiters()
 
 def pytest_unconfigure(config: pytest.Config) -> None:
     from app.observability import RateLimitingMiddleware
+    from app.rate_limit_store import SQLiteStore
 
     RateLimitingMiddleware.__init__ = _original_rate_limiter_init
+    for limiter in list(_RATE_LIMITERS):
+        if isinstance(limiter._shared, SQLiteStore):
+            limiter._shared.close()  # Windows cannot delete an open file
+    shutil.rmtree(_rate_limit_dir, ignore_errors=True)
 
 
 @pytest.fixture(autouse=True)
@@ -84,4 +96,6 @@ def _fresh_rate_limit_history() -> Iterator[None]:
     for limiter in list(_RATE_LIMITERS):
         with limiter._lock:
             limiter._history.clear()
+        if limiter._shared is not None and hasattr(limiter._shared, "sweep"):
+            limiter._shared.sweep(float("inf"), 0.0)  # every recorded request, in the session's own file
     yield

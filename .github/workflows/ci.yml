@@ -245,6 +245,33 @@ jobs:
           python ../scripts/reproduce_artifact.py
 
   # ──────────────────────────────────────────────────────────────
+  # Capacity smoke test: the production image under a fixed load (docs/design/d3-capacity.md). Not a required check.
+  # ──────────────────────────────────────────────────────────────
+  capacity-smoke:
+    name: Capacity Smoke Test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          lfs: true
+
+      - name: Build the production image
+        run: docker build -t exosignal-backend:capacity backend
+
+      - name: Offer a fixed rate and compare the p95 with loadtest/ci_baseline.json
+        run: python3 scripts/capacity_baseline.py smoke --out capacity-smoke.json
+
+      - name: Upload the measurements
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: capacity-smoke
+          path: capacity-smoke.json
+          retention-days: 90
+
+  # ──────────────────────────────────────────────────────────────
   # Job 5: Frontend Lint, Test & Build Validation
   # ──────────────────────────────────────────────────────────────
   frontend-build:

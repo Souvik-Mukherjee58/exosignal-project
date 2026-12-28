@@ -12,10 +12,12 @@ the registry on a writable volume, and a promotion takes effect when the app res
 
 import argparse
 import json
+import logging
 import sys
 from pathlib import Path
 from typing import Callable, Dict, List, Optional
 
+from app.log_context import JSONFormatter
 from app.ml.model_registry import ModelRegistry, RegistryConflict
 from app.ml.promotion_checks import PromotionRefused, RegistrationRefused
 from app.ml.promotion_history import HistoryBroken
@@ -164,4 +166,7 @@ def main(argv: Optional[List[str]] = None) -> int:
 
 
 if __name__ == "__main__":
+    log = logging.StreamHandler(sys.stderr)  # the same JSON events as the app; stdout stays the command's output
+    log.setFormatter(JSONFormatter(datefmt="%Y-%m-%dT%H:%M:%S"))
+    logging.basicConfig(level=logging.INFO, handlers=[log])
     raise SystemExit(main())

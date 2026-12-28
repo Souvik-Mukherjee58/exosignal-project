@@ -122,6 +122,16 @@ Every registry command first completes or aborts an interrupted promotion from t
 (logged at WARNING as `Recovery: ...`). Run `init` (it recovers, and writes a first record only if the history is
 empty), then `verify`. If `verify` still exits 4, follow "History is broken".
 
+## A pipeline build was killed or refused
+
+A killed build never changes a published version (`docs/design/d5-pipeline-crash-safety.md`).
+
+| What you see                                          | What to do                                                                  |
+| ----------------------------------------------------- | --------------------------------------------------------------------------- |
+| The build was killed                                  | run the same command again; it removes the leftovers in `artifacts/.build/` |
+| `VersionExists ... already exists with other content` | the input or code changed: build with another `--version`                   |
+| `BuildInProgress`                                     | another build is running in the same artifacts directory: wait for it       |
+
 ## Rolling back this tooling
 
 The history file is additive: older code ignores it and the active version stays active. Revert the commits and

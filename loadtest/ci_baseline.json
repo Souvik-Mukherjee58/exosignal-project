@@ -1,0 +1,9 @@
+{
+  "workers": 2,
+  "rate_rps": 50,
+  "seconds": 10,
+  "repeats": 3,
+  "p95_ms": 10.0,
+  "max_ratio": 2.5,
+  "source": "GitHub ubuntu-latest, 2026-12-28, job Capacity Smoke Test of pull request 12: p95 9.9, 10.1, 9.9 ms; 10.6, 10.6, 10.9 ms; 8.7, 9.2, 9.1 ms in three runs"
+}

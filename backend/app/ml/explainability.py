@@ -72,12 +72,16 @@ class SHAPExplainer(ExplanationViews):
 
     _instance: Optional["SHAPExplainer"] = None
     _lock = threading.Lock()
-    # Set when the startup check found that the model is not the served one: explanations stay off until restart.
+    # The explainer of the version served before a reload: requests that started on that version still need it.
+    _previous: Optional["SHAPExplainer"] = None
+    # Set when the check found that a version's model is not the served one: its explanations stay off.
     _unavailable: Optional[ExplanationsUnavailable] = None
+    _unavailable_artifact: Optional[ActiveArtifact] = None
 
     def __init__(self) -> None:
         # The served version's model and its recorded SHA-256, from the one resolved version (docs/adr/0010).
         artifact = self._served_artifact()
+        self.artifact = artifact
         self.model_path: Path = artifact.file(MODEL_FILE)
         self.consistency: Optional[ModelConsistencyReport] = None
         self.ltr_model = PriorityRanker.load(self.model_path, expected_sha256=artifact.expected_sha256(MODEL_FILE))
@@ -113,15 +117,23 @@ class SHAPExplainer(ExplanationViews):
         Raises ExplanationsUnavailable when the model is not, or cannot be shown to be, the model that scored
         the catalog. Nothing is kept in that case: no explainer instance, no cached features; the failure is
         remembered, so every later call reports it without loading the model again.
+
+        "Served" is the version of the caller's engine: after a reload, each request gets the explainer of the
+        version it started on.
         """
-        with cls._lock:
-            if cls._instance is None:
-                if cls._unavailable is not None:
-                    raise cls._unavailable
-                explainer = cls()
-                explainer._verify_against_served_catalog()  # raises before the instance is published
-                cls._instance = explainer
-            return cls._instance
+        from app.services.query_engine import CatalogQueryEngine
+
+        with cls._lock, CatalogQueryEngine.pinned():
+            served = cls._served_artifact()
+            for loaded in (cls._instance, cls._previous):
+                if loaded is not None and loaded.artifact == served:
+                    return loaded
+            if cls._unavailable is not None and cls._unavailable_artifact == served:
+                raise cls._unavailable
+            explainer = cls()
+            explainer._verify_against_served_catalog()  # raises before the instance is published
+            cls._previous, cls._instance = cls._instance, explainer
+            return explainer
 
     def _verify_against_served_catalog(self) -> None:
         from app.services.query_engine import CatalogQueryEngine
@@ -133,7 +145,7 @@ class SHAPExplainer(ExplanationViews):
         )
         if not report.ok:
             error = ExplanationsUnavailable(report)
-            type(self)._unavailable = error
+            type(self)._unavailable, type(self)._unavailable_artifact = error, self.artifact
             logger.error("Explanations disabled: %s (details: %s)", error, report.as_dict())
             raise error
         self.consistency = report
