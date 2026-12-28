@@ -50,6 +50,7 @@ flowchart LR
 | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ | -------------------------------------------------- |
 | Redis down or unreachable                                      | limit per machine; N machines allow N x the limit                                                | `redis.available` 0, event `rate_limit_redis_down` |
 | Redis hangs                                                    | the same, plus up to 0.25 s on one request per worker per second                                 | `errors.redis_timeout`                             |
+| Redis's clock steps back                                       | entries stay longer by the size of the step: stricter, never looser                              | -                                                  |
 | Redis restarts empty                                           | every client starts a new window                                                                 | `rate_limit_redis_up`                              |
 | Redis goes down or comes back                                  | the two counts are separate, so a client can get up to one extra limit per machine at the change | -                                                  |
 | Wrong password, memory full, read-only replica                 | limit per machine                                                                                | `errors.redis_error`                               |
@@ -60,25 +61,25 @@ Client addresses are stored in Redis as keys, for one window (60 s).
 
 ## Measured
 
-`python scripts/measure_rate_limit.py --stores memory sqlite redis --workers 2 --machines 1`, then `--stores sqlite redis
---workers 2 --machines 2`. 2026-12-28, AMD Ryzen 7 8840HS (8 cores, 16 threads), 32 GB RAM, Windows 11, Python 3.11.15,
-Redis 7.4.7 in Docker Desktop on the same machine. Limit 120, five repeats, 1000 latency requests per repeat. One client
+`python scripts/measure_rate_limit.py --repeats 20 --stores memory sqlite redis --workers 2 --machines 1`, then `--repeats 20
+--stores sqlite redis --workers 2 --machines 2`. 2026-12-28, AMD Ryzen 7 8840HS (8 cores, 16 threads), 32 GB RAM, Windows 11, Python 3.11.15,
+Redis 7.4.7 in Docker Desktop on the same machine. Limit 120, 20 repeats, 1000 latency requests per repeat. One client
 sent 240 requests to every worker at the same time.
 
-| Store  | Machines | Allowed, in each of 5 repeats | p50, range over repeats | p95, range over repeats |
-| ------ | -------- | ----------------------------- | ----------------------- | ----------------------- |
-| memory | 1        | 240                           | 0.92-1.66 ms            | 2.10-2.97 ms            |
-| sqlite | 1        | 120                           | 1.71-2.54 ms            | 2.64-4.99 ms            |
-| redis  | 1        | 120                           | 3.77-4.29 ms            | 6.04-7.03 ms            |
-| sqlite | 2        | **240**                       | 1.68-2.44 ms            | 2.72-4.51 ms            |
-| redis  | 2        | **120**                       | 2.91-3.95 ms            | 4.53-5.67 ms            |
+| Store  | Machines | Allowed, in 20 of 20 repeats | p50, range over repeats | p95, range over repeats |
+| ------ | -------- | ---------------------------- | ----------------------- | ----------------------- |
+| memory | 1        | 240                          | 0.71-1.48 ms            | 1.00-2.61 ms            |
+| sqlite | 1        | 120                          | 1.12-2.31 ms            | 1.69-4.09 ms            |
+| redis  | 1        | 120                          | 2.17-3.99 ms            | 3.25-6.12 ms            |
+| sqlite | 2        | **240**                      | 1.77-2.42 ms            | 3.13-4.33 ms            |
+| redis  | 2        | **120**                      | 3.64-3.93 ms            | 5.19-6.18 ms            |
 
-Other work (a package install) ran on the machine at the same time, so the latencies are noisier and higher than in D1's
-table; the counts are not affected. No check fell back. Docker Desktop's network adds to the Redis figures. In production
+No check fell back. Docker Desktop's network adds to the Redis figures. In production
 the distance to Redis decides, and that was not measured.
 
-20 repeats each, all passed: two machines with Redis, two machines with SQLite only, Redis killed under load and started
-again, Redis frozen.
+Every test in `test_rate_limit_redis.py` and every multi-process test of the limiter was run 20 times: 719 of 720 passed. The one
+failure was a test that compared Redis's clock with this computer's. Docker Desktop's clock steps back by about 0.8 s roughly
+twice a minute (sampled for 400 s). The two tests that depended on it now read Redis's clock only, and each passed 100 of 100.
 
 ## Tests
 

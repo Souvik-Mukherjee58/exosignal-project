@@ -199,21 +199,29 @@ def test_the_store_allows_the_limit_then_rejects_and_counts_only_what_it_allowed
     assert [d.count for d in decisions] == [1, 2, 3, 3, 3]
 
 
-def test_the_oldest_request_is_reported_on_the_callers_clock(store: RedisStore) -> None:
+# The two tests below never compare Redis's clock with this computer's: Docker Desktop's clock steps back by most of a second
+# about twice a minute (measured on 2026-12-28).
+
+
+def test_the_oldest_request_is_reported_on_the_callers_clock(store: RedisStore, server: RedisServer) -> None:
     client = new_client()
     assert store.hit(client, 2, 1000.0, 60).oldest == pytest.approx(1000.0, abs=0.001)
-    time.sleep(0.2)
+    with redis.Redis.from_url(server.url) as raw:
+        raw.zincrby(KEY_PREFIX + client, -10_000_000, raw.zrange(KEY_PREFIX + client, 0, 0)[0])  # recorded 10 s earlier
     later = store.hit(client, 2, 5000.0, 60).oldest  # a machine whose clock is far ahead
-    assert later is not None and 0.2 <= 5000.0 - later < 10
+    assert later == pytest.approx(5000.0 - 10, abs=3)
 
 
 def test_a_slot_is_free_again_after_the_window_and_the_key_expires(store: RedisStore, server: RedisServer) -> None:
     client = new_client()
     assert [store.hit(client, 1, 0.0, 0.5).allowed for _ in range(2)] == [True, False]
     with redis.Redis.from_url(server.url) as raw:
-        assert 0 < raw.pttl(KEY_PREFIX + client) <= 500
-        time.sleep(0.6)
-        assert raw.exists(KEY_PREFIX + client) == 0
+        ((_, recorded),) = raw.zrange(KEY_PREFIX + client, 0, 0, withscores=True)
+        assert raw.pexpiretime(KEY_PREFIX + client) - recorded / 1000 == pytest.approx(500, abs=20)
+        deadline = time.monotonic() + 10
+        while raw.exists(KEY_PREFIX + client):
+            assert time.monotonic() < deadline
+            time.sleep(0.05)
     assert store.hit(client, 1, 0.0, 0.5).allowed
 
 
