@@ -20,6 +20,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.types import ASGIApp
 
+from app.events import Event, log_event
 from app.log_context import resolve_request_id
 from app.probe_paths import PROBE_AND_DOC_PATHS
 from app.rate_limit_store import Decision, InMemoryStore, SQLiteStore, StoreUnavailable
@@ -102,6 +103,7 @@ class RateLimitingMiddleware(BaseHTTPMiddleware):
             "rejected": self.counters["rejected"],
             "fallback_checks": self.counters["fallback_checks"],
             "store_errors": dict(self.counters["store_errors"]),
+            "store_recreated": getattr(self._shared, "recreated", 0),
             "check_seconds": {"buckets": cumulative, "count": self._check_count, "sum": round(self._check_sum, 6)},
         }
 
@@ -162,7 +164,8 @@ class RateLimitingMiddleware(BaseHTTPMiddleware):
         last = self._last_logged.get(error.reason)
         if last is None or now - last >= self.LOG_EVERY_SECONDS:
             self._last_logged[error.reason] = now
-            logger.warning("Rate-limit store unavailable (%s); counting in this worker only: %s", error.reason, error)
+            message = "Rate-limit store unavailable (%s); counting in this worker only: %s"
+            log_event(logger, logging.WARNING, Event.RATE_LIMIT_STORE_FALLBACK, message, error.reason, error)
 
     async def _check(self, request: Request, key: str, limit: int) -> "tuple[Decision, float]":
         """The decision and the `now` it was made at (the clock of the store that made it)."""

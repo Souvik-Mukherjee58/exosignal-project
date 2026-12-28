@@ -17,6 +17,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, List, Optional
 
+from app.events import Event, log_event
+
 logger = logging.getLogger(__name__)
 
 SCHEMA = (
@@ -132,7 +134,8 @@ class SQLiteStore:
             for suffix in ("-wal", "-shm"):
                 Path(f"{self.path}{suffix}").unlink(missing_ok=True)
             self.recreated += 1
-            logger.error("Rate-limit store %s was unreadable (%s): moved to %s and recreated", self.path, error, aside)
+            message = "Rate-limit store %s was unreadable (%s): moved to %s and recreated"
+            log_event(logger, logging.ERROR, Event.RATE_LIMIT_STORE_RECREATED, message, self.path, error, aside)
             try:
                 return self._connect()
             except sqlite3.Error as again:
