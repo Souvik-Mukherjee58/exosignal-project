@@ -8,11 +8,13 @@ Provides:
 5. Decoupled read-only serving architecture separating pipeline builds from API requests.
 """
 
+import contextlib
 import logging
 import threading
 import time
+from contextvars import ContextVar
 from pathlib import Path
-from typing import Any, Dict, FrozenSet, List, Optional, Tuple
+from typing import Any, Dict, FrozenSet, Iterator, List, Optional, Tuple
 
 import duckdb
 import numpy as np
@@ -44,6 +46,9 @@ class CatalogQueryEngine(CatalogQueries, CatalogStats, CatalogDashboard):
 
     _instance: Optional["CatalogQueryEngine"] = None
     _lock = threading.Lock()
+    _reload_lock = threading.Lock()  # one reload at a time; readers never wait for it
+    # The engine the current request started with (docs/design/d4-request-path.md); see pinned().
+    _request_engine: ContextVar[Optional["CatalogQueryEngine"]] = ContextVar("request_engine", default=None)
 
     def __init__(self, artifacts_dir: Optional[str] = None, artifact: Optional[ActiveArtifact] = None):
         """Serve the version in `artifact` (resolved once by the caller), or the one the pointer names now."""
@@ -71,7 +76,12 @@ class CatalogQueryEngine(CatalogQueries, CatalogStats, CatalogDashboard):
 
         A connection that was dropped is re-opened on the version this process started with, never on whatever the
         pointer says now: otherwise a dropped connection would be a hidden hot reload.
+
+        Inside pinned(), it is the pinned engine, even if another version was loaded meanwhile.
         """
+        pinned = cls._request_engine.get()
+        if pinned is not None and pinned.conn is not None and artifacts_dir is None and artifact is None:
+            return pinned
         with cls._lock:
             if cls._instance is None or cls._instance.conn is None:
                 previous = cls._instance.artifact if cls._instance is not None and not artifacts_dir else None
@@ -79,14 +89,29 @@ class CatalogQueryEngine(CatalogQueries, CatalogStats, CatalogDashboard):
             return cls._instance
 
     @classmethod
+    @contextlib.contextmanager
+    def pinned(cls) -> Iterator[None]:
+        """Everything in this block (and in the threads it hands work to) uses one engine, so one version.
+
+        It pins the engine that is already loaded and never loads one: with none, nothing is pinned.
+        """
+        token = cls._request_engine.set(cls._request_engine.get() or cls._instance)
+        try:
+            yield
+        finally:
+            cls._request_engine.reset(token)
+
+    @classmethod
     def reload_instance(cls, artifacts_dir: Optional[str] = None) -> "CatalogQueryEngine":
         """Reload on the version the pointer names now (an explicit operator or test request).
 
         It resolves again and fails closed: a bad pointer raises ArtifactResolutionError and the current engine stays.
         """
-        with cls._lock:
-            cls._instance = cls(artifacts_dir=artifacts_dir)
-            return cls._instance
+        with cls._reload_lock:
+            engine = cls(artifacts_dir=artifacts_dir)  # loads for a while: requests keep using the current one
+            with cls._lock:
+                cls._instance = engine
+            return engine
 
     def _init_engine(self) -> None:
         """Initialize DuckDB in-memory database and create indexed catalog table."""
