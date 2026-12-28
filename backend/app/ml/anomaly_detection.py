@@ -12,6 +12,23 @@ from sklearn.preprocessing import RobustScaler
 from app.integrity import load_verified
 
 
+def _clear_uninitialised_tree_memory(forest: IsolationForest) -> None:
+    """Zero the bytes of each tree node that scikit-learn 1.5 allocates and never sets, so that equal models are equal files.
+
+    Two parts of a node hold whatever was in memory: the padding after its last field, and `missing_go_to_left`, which
+    the random splitter leaves unset. The flag is read only for a missing value, which IsolationForest rejects, so no
+    score can change (tests/test_anomaly_model_bytes.py).
+    """
+    for estimator in forest.estimators_:
+        state = estimator.tree_.__getstate__()
+        nodes = np.zeros(state["nodes"].shape, state["nodes"].dtype)  # zeros_like would not clear the padding
+        for name in nodes.dtype.names:
+            if name != "missing_go_to_left":
+                nodes[name] = state["nodes"][name]
+        state["nodes"] = nodes
+        estimator.tree_.__setstate__(state)
+
+
 class AnomalyDetector:
     """
     Detects astrophysical anomalies and extreme feature combinations.
@@ -125,6 +142,7 @@ class AnomalyDetector:
             raise ValueError("Model is not fitted")
 
         Path(filepath).parent.mkdir(parents=True, exist_ok=True)
+        _clear_uninitialised_tree_memory(self.isolation_forest)
         joblib.dump(
             {
                 "isolation_forest": self.isolation_forest,
