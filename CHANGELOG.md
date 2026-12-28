@@ -9,6 +9,7 @@ Format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), adh
 
 ### Added
 
+- End-to-end tests: the built frontend in a browser against the real backend (`npm run test:e2e`, `docs/design/frontend-e2e.md`).
 - Named log events (field `event`) for rate-limit store failures, promotions, rollbacks and artifacts that do not load, the counter `rate_limit.store_recreated` at `/metrics`, and a runbook that maps each to an action: `docs/runbooks/observability.md`.
 - `LICENSE`: MIT License, Copyright (c) 2026 Souvik Mukherjee.
 - **API (additive):** `GET /api/v1/explain/{planet_name}` and `GET /api/v1/planets/{planet_name}/explain` (the same endpoint and response) return two new fields. Both are always present in the response and may be `null`; neither is required in the OpenAPI schema, and the existing fields are unchanged (`ml_priority_score` is still the production model's score, rounded to 0.1; only its schema description was reworded to say so).

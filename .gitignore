@@ -18,6 +18,8 @@ htmlcov/
 # Node.js / Vite
 node_modules/
 dist/
+frontend/playwright-report/
+frontend/test-results/
 .vite/
 
 # Environment variables and local configuration
