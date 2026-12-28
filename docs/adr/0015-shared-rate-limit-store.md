@@ -7,7 +7,7 @@ Design doc: [docs/design/d1-rate-limiting.md](../design/d1-rate-limiting.md). Ru
 ## Context
 
 The limiter kept its sliding log in each worker's memory, and the image starts two workers. One client therefore got
-the limit once per worker: measured, 240 of 480 requests passed with a limit of 120, in 5 of 5 repeats. A shared store
+the limit once per worker: measured, 240 of 480 requests passed with a limit of 120, in 20 of 20 repeats. A shared store
 existed behind a setting, but the default was still `memory`, so a deployment that set nothing had the leak.
 
 ## Decision
@@ -25,13 +25,13 @@ existed behind a setting, but the default was still `memory`, so a deployment th
 
 Measured on 2026-12-28 (method, machine and full table in the design doc), 2 workers:
 
-| What                                       | Measured              | Budget    |
-| ------------------------------------------ | --------------------- | --------- |
-| Allowed per client per 60 s, limit 120     | 120 in 5 of 5 repeats | the limit |
-| Added p50 per request, sqlite minus memory | about 0.6 ms          | 2 ms      |
-| Added p95 per request, sqlite minus memory | at most 1.3 ms        | 5 ms      |
+| What                                       | Measured                    | Budget    |
+| ------------------------------------------ | --------------------------- | --------- |
+| Allowed per client per 60 s, limit 120     | 120 in 20 of 20 repeats     | the limit |
+| Added p50 per request, sqlite minus memory | 0.5 ms, worst repeat 1.0 ms | 2 ms      |
+| Added p95 per request, sqlite minus memory | 0.7 ms, worst repeat 2.3 ms | 5 ms      |
 
-The latency budgets are the measured values with a margin of about 3x to 4x for slower CPUs. Production hardware has not
+The latency budgets leave a margin for slower CPUs. Production hardware has not
 been measured.
 
 ## Alternatives considered
