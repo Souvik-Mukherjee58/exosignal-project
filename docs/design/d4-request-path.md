@@ -38,7 +38,32 @@ threads because both copy the context.
 - The explainer belongs to a version: `SHAPExplainer.get_instance()` returns the one of the caller's engine. The previous
   version's explainer is kept, so requests that started before a swap do not load a model again.
 - `reload_instance()` loads outside the lock and publishes the new engine at the end.
-- Memory: during and after a swap, up to two explainers stay loaded. The old engine is freed when its last request ends.
+- Memory: during and after a swap, up to two explainers stay loaded. The old engine is closed when its last request ends.
+
+## Closing the replaced engine
+
+The first version of this change let Python free the old engine when nothing referred to it any more. That crashed the
+process now and then. The last reference could go on any request thread or inside a garbage collection, and DuckDB 2.0.0
+then destroyed its database there. Seen: an access violation, an abort with `Critical nanobind error` (nanobind is the
+library behind DuckDB's Python module), and once an engine without its attributes, answered as HTTP 500.
+
+`pinned()` now counts the requests that use an engine. `reload_instance()` marks the old engine as replaced, and the last
+request to leave it closes the connection in an ordinary call. If DuckDB refuses because something outside a request
+still uses the connection, that is logged and the request succeeds.
+
+Runs of 60 seconds, each repeating the body of `test_requests_during_a_swap_see_exactly_one_version` with application
+logging off, 4 to 8 processes at a time:
+
+| Code                                                          | Runs that crashed |
+| ------------------------------------------------------------- | ----------------- |
+| `main` (a reload holds the lock while it loads)               | 0 of 8            |
+| This branch before the fix                                    | 9 of 15           |
+| Before the fix, with every old engine kept in memory          | 0 of 3            |
+| Before the fix, swapping two loaded engines, nothing is freed | 0 of 3            |
+| This branch                                                   | 0 of 16           |
+
+What is not known: the exact defect inside DuckDB. A stress test of DuckDB alone (create, query and free connections
+while collecting garbage, 50 seconds) did not reproduce it, so nothing was reported upstream.
 
 ## Correct listings
 
@@ -58,6 +83,7 @@ The list endpoints return no total, so "consistent totals" means the sum of the 
 | The explainer describes another version's model      | one explainer per version, checked against its own catalog | the same test: explanation, comparison and recommendation responses |
 | A slow load blocks requests                          | the load runs outside the lock                             | test_requests_are_answered_while_a_new_version_loads                |
 | The new version cannot be loaded                     | the error reaches the caller; the current engine stays     | test_an_explicit_reload_resolves_again_and_fails_closed             |
+| A replaced engine is freed at a random moment        | the last request closes it                                 | tests/test_engine_lifetime.py                                       |
 | The pinned engine is closed (shutdown)               | the pin is ignored and `get_instance()` behaves as before  | covered by the existing dropped-connection tests                    |
 
 ## Measured

@@ -47,6 +47,7 @@ class CatalogQueryEngine(CatalogQueries, CatalogStats, CatalogDashboard):
     _instance: Optional["CatalogQueryEngine"] = None
     _lock = threading.Lock()
     _reload_lock = threading.Lock()  # one reload at a time; readers never wait for it
+    _users_lock = threading.Lock()  # guards _users and _retired; held for a few instructions only
     # The engine the current request started with (docs/design/d4-request-path.md); see pinned().
     _request_engine: ContextVar[Optional["CatalogQueryEngine"]] = ContextVar("request_engine", default=None)
 
@@ -60,6 +61,8 @@ class CatalogQueryEngine(CatalogQueries, CatalogStats, CatalogDashboard):
         self.active_version: Optional[str] = self.artifact.version
         self.parquet_path: Path = self.artifact.file("planets.parquet")
         self.conn: Optional[duckdb.DuckDBPyConnection] = None
+        self._users = 0  # pinned() blocks using this engine now
+        self._retired = False  # another version is served: close when the last user leaves
         self.columns: FrozenSet[str] = frozenset()
         self.manifest: Dict[str, Any] = {}
         self.precomputed_pca: Dict[str, Any] = {}
@@ -94,12 +97,23 @@ class CatalogQueryEngine(CatalogQueries, CatalogStats, CatalogDashboard):
         """Everything in this block (and in the threads it hands work to) uses one engine, so one version.
 
         It pins the engine that is already loaded and never loads one: with none, nothing is pinned.
+        The last block to leave a replaced engine closes it (see _close_retired).
         """
-        token = cls._request_engine.set(cls._request_engine.get() or cls._instance)
+        with cls._users_lock:
+            engine = cls._request_engine.get() or cls._instance
+            if engine is not None:
+                engine._users += 1
+        token = cls._request_engine.set(engine)
         try:
             yield
         finally:
             cls._request_engine.reset(token)
+            if engine is not None:
+                with cls._users_lock:
+                    engine._users -= 1
+                    last = engine._retired and engine._users == 0
+                if last:
+                    engine._close_retired()
 
     @classmethod
     def reload_instance(cls, artifacts_dir: Optional[str] = None) -> "CatalogQueryEngine":
@@ -109,9 +123,25 @@ class CatalogQueryEngine(CatalogQueries, CatalogStats, CatalogDashboard):
         """
         with cls._reload_lock:
             engine = cls(artifacts_dir=artifacts_dir)  # loads for a while: requests keep using the current one
-            with cls._lock:
-                cls._instance = engine
+            with cls._lock, cls._users_lock:
+                old, cls._instance = cls._instance, engine
+                idle = old is not None and old._users == 0
+                if old is not None:
+                    old._retired = True
+            if old is not None and idle:
+                old._close_retired()
             return engine
+
+    def _close_retired(self) -> None:
+        """Close a replaced engine's database now, in this call.
+
+        Left to the garbage collector, the database was destroyed whenever the last reference went, on any request
+        thread, and that aborted the process (docs/design/d4-request-path.md, "Closing the replaced engine").
+        """
+        try:
+            self.close()
+        except duckdb.Error:  # still used outside pinned(): leave it open rather than fail this request
+            logger.warning("The replaced query engine (%s) could not be closed", self.active_version, exc_info=True)
 
     def _init_engine(self) -> None:
         """Initialize DuckDB in-memory database and create indexed catalog table."""
