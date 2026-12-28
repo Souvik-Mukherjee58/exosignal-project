@@ -77,6 +77,7 @@ class RateLimitingMiddleware(BaseHTTPMiddleware):
         self._limiter: Optional[anyio.CapacityLimiter] = None
         self._open_lock = threading.Lock()
         self._last_logged: Dict[str, float] = {}
+        self._recreated_seen = 0
         self.counters: Dict[str, Any] = {"allowed": 0, "rejected": 0, "fallback_checks": 0, "store_errors": {}}
         self._bucket_counts = [0] * (len(CHECK_SECONDS_BUCKETS) + 1)
         self._check_count = 0
@@ -103,7 +104,7 @@ class RateLimitingMiddleware(BaseHTTPMiddleware):
             "rejected": self.counters["rejected"],
             "fallback_checks": self.counters["fallback_checks"],
             "store_errors": dict(self.counters["store_errors"]),
-            "store_recreated": getattr(self._shared, "recreated", 0),
+            "store_recreated": self._recreated_seen,
             "check_seconds": {"buckets": cumulative, "count": self._check_count, "sum": round(self._check_sum, 6)},
         }
 
@@ -154,7 +155,14 @@ class RateLimitingMiddleware(BaseHTTPMiddleware):
         return self._limiter
 
     def _shared_hit(self, port: int, key: str, limit: int, now: float) -> Decision:
-        return self._shared_store(port).hit(key, limit, now, self.window_seconds)
+        store = self._shared_store(port)
+        decision: Decision = store.hit(key, limit, now, self.window_seconds)
+        recreated = getattr(store, "recreated", 0)
+        if recreated > self._recreated_seen:  # the store's own log line names the files
+            self._recreated_seen = recreated
+            message = "Rate-limit store was corrupt and has been recreated (%d since this worker started)"
+            log_event(logger, logging.ERROR, Event.RATE_LIMIT_STORE_RECREATED, message, recreated)
+        return decision
 
     def _fallback(self, error: StoreUnavailable) -> None:
         errors = self.counters["store_errors"]
