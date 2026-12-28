@@ -4,7 +4,7 @@ on:
   push:
     branches: [main, master]
   pull_request:
-    branches: [main, master]
+    branches: [main, master, 'sde/**'] # sde/**: pull requests stacked on another one
 
 env:
   PYTHON_VERSION: '3.11'
@@ -21,6 +21,10 @@ jobs:
   backend-test:
     name: Backend Lint, Type Check & Test Coverage
     runs-on: ubuntu-latest
+    services:
+      redis: # the shared rate limit is tested against a real Redis, which the tests kill and start again
+        image: redis:7.4.7-alpine
+        ports: ['6379:6379']
     defaults:
       run:
         working-directory: backend
@@ -57,6 +61,8 @@ jobs:
         run: mypy app
 
       - name: Run pytest with coverage (fail under 90% on the whole application; 91.34% measured on 2026-12-09)
+        env:
+          TEST_REDIS_CONTAINER: ${{ job.services.redis.id }}
         run: |
           set -o pipefail # otherwise 'tee' hides a failing test run
           pytest --cov=app --cov-fail-under=90 -v --junitxml=test-results.xml 2>&1 | tee pytest-output.txt
