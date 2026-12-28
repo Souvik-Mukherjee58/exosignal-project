@@ -6,11 +6,13 @@ The writes go through the registry's own methods (`_write_registry`, `_write_poi
 `_finalize_locked`, `_clear_pending`), which the crash and fault tests replace.
 """
 
+import contextlib
 import datetime
 import logging
 import uuid
-from typing import TYPE_CHECKING, Any, Dict, Optional
+from typing import TYPE_CHECKING, Any, Dict, Iterator, Optional
 
+from app.events import Event, log_event
 from app.ml.promotion_checks import check_promotable
 from app.ml.promotion_history import HistoryBroken
 from app.ml.registry_io import WriteOutcome
@@ -27,6 +29,17 @@ class RegistryConflict(RuntimeError):
 
 class PromotionNotPerformed(OSError):
     """The promotion stopped before the commit point; the active version is unchanged."""
+
+
+@contextlib.contextmanager
+def change_reported(target: str) -> Iterator[None]:
+    """Log a failed change of the active version, whatever stopped it; the error goes on to the caller."""
+    try:
+        yield
+    except Exception as error:
+        message = "Changing the active version to %s failed: %s: %s"
+        log_event(logger, logging.ERROR, Event.MODEL_PROMOTION_FAILED, message, target, type(error).__name__, error)
+        raise
 
 
 def check_expected_active(registry: "ModelRegistry", expected_active: Optional[str]) -> None:

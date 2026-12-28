@@ -14,6 +14,7 @@ from fastapi.responses import JSONResponse
 from starlette.requests import Request
 
 from app.config import APP_VERSION, resolve_artifacts_dir, settings
+from app.events import Event, log_event
 from app.ml.model_consistency import ExplanationsUnavailable
 from app.services.query_engine import CatalogQueryEngine
 
@@ -34,12 +35,16 @@ def record_promotion_history(artifacts_dir: Path) -> None:
     try:
         report = ModelRegistry(artifacts_dir=str(artifacts_dir)).verify_history()
     except Exception:  # noqa: BLE001 - logged; reported as 0
-        logger.exception("The promotion history could not be checked (model_promotion_history_valid=0)")
+        message = "The promotion history could not be checked (model_promotion_history_valid=0)"
+        log_event(logger, logging.ERROR, Event.PROMOTION_HISTORY_INVALID, message, exc_info=True)
         _STARTUP["model_promotion_history_valid"] = 0
         return
     _STARTUP["model_promotion_history_valid"] = 1 if report.ok else 0
     if not report.ok:
-        logger.error(
+        log_event(
+            logger,
+            logging.ERROR,
+            Event.PROMOTION_HISTORY_INVALID,
             "The promotion history does not verify: %s (model_promotion_history_valid=0; "
             "runbook docs/runbooks/model-promotion.md)",
             report.problem,
