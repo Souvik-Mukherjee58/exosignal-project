@@ -49,5 +49,6 @@ For reading, not for alerts.
 | `model_registry.status`, `model_registry.registered_versions`, `model_registry.promotions` | the local registry index; `not_initialized` is normal before the first promotion |
 | `model_registry.model_active_version_info`                                                 | the version this process serves                                                  |
 | `rate_limit.scope`, `rate_limit.store`                                                     | counters are per worker; which store is configured                               |
+| `rate_limit.worker_pid`                                                                    | which worker answered (added with the shared default store)                      |
 | `rate_limit.allowed`                                                                       | requests let through                                                             |
 | `rate_limit.check_seconds`                                                                 | how long the checks take, as a histogram                                         |
