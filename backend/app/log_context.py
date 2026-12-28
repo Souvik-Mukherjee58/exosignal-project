@@ -70,7 +70,7 @@ class JSONFormatter(logging.Formatter):
             log_entry["exception"] = self.formatException(record.exc_info)
 
         # Include any extra fields attached to the record
-        for key in ("request_id", "method", "path", "status_code", "duration_ms", "client_ip", "user_agent"):
+        for key in ("event", "request_id", "method", "path", "status_code", "duration_ms", "client_ip", "user_agent"):
             val = getattr(record, key, None)
             if val is not None:
                 log_entry[key] = val
