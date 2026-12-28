@@ -5,6 +5,7 @@ reference model (hypothesis), real processes sharing one store, and processes ki
 SYNTHETIC TEST DATA: every key is an invented client name; times are injected numbers, not wall-clock times.
 """
 
+import os
 import sqlite3
 import subprocess
 import sys
@@ -302,3 +303,82 @@ def test_the_child_harness_waits_for_the_start_file(tmp_path: Path) -> None:
         go.write_text("go")
         child.communicate(timeout=60)
     assert child.returncode == 0
+
+
+# ── recovery while workers are running ─────────────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("repeat", range(20))
+def test_processes_that_find_a_corrupt_file_together_still_share_one_limit(tmp_path: Path, repeat: int) -> None:
+    path = tmp_path / "ratelimit.sqlite3"
+    path.write_bytes(b"SYNTHETIC TEST DATA: not a database")
+    go = tmp_path / "go"
+    limit = 100
+    children = [
+        subprocess.Popen(
+            [sys.executable, str(CHILD), "open-hits", str(path), str(go), str(limit), "100", str(T0)],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        for _ in range(4)
+    ]
+    for child in children:
+        assert child.stdout is not None and child.stdout.readline().strip() == "ready"
+    go.write_text("go")
+    results = [child.communicate(timeout=120) for child in children]
+    assert [child.returncode for child in children] == [0] * 4, results
+    assert sum(int(out.strip()) for out, _ in results) == limit
+    assert len(list(tmp_path.glob("ratelimit.sqlite3.corrupt-*"))) == 1  # only the bad file was moved aside
+
+
+def test_a_file_that_becomes_corrupt_is_recreated_on_the_next_check(tmp_path: Path, monkeypatch) -> None:
+    path = tmp_path / "ratelimit.sqlite3"
+    s = SQLiteStore(path)
+    assert s.hit("SYNTHETIC-a", 1, T0, WINDOW).allowed
+
+    def malformed(_point: str) -> None:
+        raise sqlite3.DatabaseError("database disk image is malformed")
+
+    monkeypatch.setattr(rate_limit_store, "_seam", malformed)
+    with pytest.raises(StoreUnavailable) as unavailable:
+        s.hit("SYNTHETIC-a", 1, T0, WINDOW)
+    assert unavailable.value.reason == "corrupt"
+    monkeypatch.undo()
+    for name in (path, Path(f"{path}-wal"), Path(f"{path}-shm")):
+        name.unlink(missing_ok=True)
+    path.write_bytes(b"SYNTHETIC TEST DATA: not a database")
+    assert s.hit("SYNTHETIC-a", 1, T0, WINDOW).allowed  # reopened: a new, empty file
+    assert not s.hit("SYNTHETIC-a", 1, T0, WINDOW).allowed
+    assert s.recreated == 1
+    s.close()
+
+
+def test_a_corrupt_file_that_cannot_be_moved_raises_store_unavailable(tmp_path: Path, monkeypatch) -> None:
+    path = tmp_path / "ratelimit.sqlite3"
+    path.write_bytes(b"SYNTHETIC TEST DATA: not a database")
+
+    def denied(*_args: object) -> None:
+        raise PermissionError("SYNTHETIC: the file is open in another process")
+
+    monkeypatch.setattr(rate_limit_store.os, "replace", denied)
+    with pytest.raises(StoreUnavailable) as unavailable:  # an OSError here would reach the client as a 500
+        SQLiteStore(path)
+    assert unavailable.value.reason == "unavailable"
+
+
+def test_a_worker_whose_file_was_deleted_joins_the_new_one(tmp_path: Path) -> None:
+    path = tmp_path / "ratelimit.sqlite3"
+    old = SQLiteStore(path)
+    assert old.hit("SYNTHETIC-a", 1, T0, WINDOW).allowed
+    if os.name == "nt":  # Windows refuses to delete an open database, so the workers cannot be split this way
+        with pytest.raises(PermissionError):
+            path.unlink()
+        old.close()
+        return
+    path.unlink()  # a temp-directory cleaner, or an operator following the runbook
+    restarted = SQLiteStore(path)
+    assert restarted.hit("SYNTHETIC-a", 1, T0, WINDOW).allowed
+    assert not old.hit("SYNTHETIC-a", 1, T0, WINDOW).allowed  # not its own, deleted file
+    old.close()
+    restarted.close()

@@ -2,6 +2,7 @@
 
 hits <db> <go-file> <limit> <n> <t0>: open the store, print "ready", wait for the start file, run n checks for one
 key at time t0, print how many were allowed.
+open-hits: the same, but the store is opened after the start file appears, so the processes open it together.
 crash <db> <point> <before> <t0>: record <before> hits, then die at once (exit code 7, no cleanup) at <point> inside the next check.
 SYNTHETIC TEST DATA: the key is an invented client name.
 """
@@ -23,12 +24,13 @@ def main() -> None:
     from app.rate_limit_store import SQLiteStore
 
     mode, args = sys.argv[1], sys.argv[2:]
-    if mode == "hits":
+    if mode in ("hits", "open-hits"):
         db, go, limit, n, t0 = args[0], args[1], int(args[2]), int(args[3]), float(args[4])
-        store = SQLiteStore(Path(db), busy_timeout=30.0)
+        store = SQLiteStore(Path(db), busy_timeout=30.0) if mode == "hits" else None
         print("ready", flush=True)
         while not os.path.exists(go):
             time.sleep(0.001)
+        store = store or SQLiteStore(Path(db), busy_timeout=30.0)
         allowed = sum(store.hit("SYNTHETIC-shared", limit, t0, 60.0).allowed for _ in range(n))
         store.close()
         print(allowed, flush=True)
