@@ -33,7 +33,7 @@ def test_ci_never_upgrades_pip_to_whatever_is_newest() -> None:
 
 def test_every_ci_job_installs_the_same_pinned_pip() -> None:
     installs = _pip_installs(CI.read_text(encoding="utf-8"))
-    assert len(installs) == 5  # the five jobs that install Python packages
+    assert len(installs) == 6  # the six jobs that install Python packages
     assert set(installs) == {f"python -m pip install pip=={PIP}"}
 
 
