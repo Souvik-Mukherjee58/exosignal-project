@@ -374,5 +374,5 @@ that fail today pass. Still to do:
 
 1. Decide about the labels: the pipeline does not build without 15 human-approved ones.
 2. Build under a new version name (ADR 0017), register and promote it.
-3. Regenerate the golden API responses (nine of them change).
+3. Regenerate the golden API responses (ten of them change).
 4. Update the metrics in `README.md`, `docs/MODEL_CARD.md` and `docs/ARTIFACT_PROVENANCE.md`.
