@@ -88,12 +88,11 @@ test('the dashboard draws every panel from the served catalog', async ({ page, r
   await expect(calculator.getByRole('img', { name: /^Habitable zone/ })).toBeVisible();
 });
 
-test('a star outside the range of the habitable-zone model is explained, not classified', async ({
+test('a star outside the range of the habitable-zone model is explained', async ({
   page,
   request,
 }) => {
-  const note =
-    /temperature is outside the range the habitable-zone model was fitted for, 2600–7200 K/;
+  const note = /temperature is outside the 2600–7200 K the habitable-zone model was fitted for/;
   const status = 'Outside model range';
   const outside = await api(
     request,
@@ -112,6 +111,10 @@ test('a star outside the range of the habitable-zone model is explained, not cla
   await calculator.getByLabel('Planet name').fill('TRAPPIST-1 e');
   await calculator.getByRole('button', { name: 'Calculate' }).click();
   await expect(calculator.getByText(note)).toBeVisible();
+  await expect(calculator.getByText(zone.hz_status, { exact: true })).toBeVisible();
+  // Null in a catalog built before the flag existed: then there is no mark.
+  const marks = zone.hz_extrapolated === true && zone.hz_status !== status ? 1 : 0;
+  await expect(calculator.getByText('extrapolated', { exact: true })).toHaveCount(marks);
   await expect(calculator.getByRole('img', { name: /^Habitable zone/ })).toHaveCount(0);
 });
 
