@@ -12,6 +12,7 @@ import {
   spectralClassOf,
 } from '../features/dashboard/dashboardScales';
 import { ringPath } from '../features/dashboard/PlanetTypesRings';
+import { OUTSIDE_MODEL_RANGE_NOTE } from '../utils/hzStatus';
 
 // All data below is SYNTHETIC TEST DATA.
 const SUMMARY = {
@@ -154,6 +155,37 @@ describe('Dashboard page', () => {
     expect(within(calc).getByText('0.950–1.680 AU')).toBeTruthy();
     expect(within(calc).getByText(/does not mean the planet is habitable/)).toBeTruthy();
     expect(within(calc).getByText(/not evidence of life/)).toBeTruthy();
+  });
+
+  it('explains why a star outside the fitted range has no zone', async () => {
+    dashboardApi.getHabitableZone.mockResolvedValue({
+      ...HZ,
+      stellar_effective_temperature: 2566,
+      hz_status: 'Outside model range',
+      edges_au: null,
+    });
+    renderPage(<Dashboard />);
+    const calc = panel('Goldilocks Zone Calculator');
+    fireEvent.change(within(calc).getByRole('combobox'), { target: { value: 'SYN-1 b' } });
+    fireEvent.click(within(calc).getByRole('button', { name: 'Calculate' }));
+    await within(calc).findByText('Outside model range');
+    expect(within(calc).getByText(OUTSIDE_MODEL_RANGE_NOTE)).toBeTruthy();
+    expect(within(calc).queryByText(/no usable temperature/)).toBeNull();
+  });
+
+  it('says that data is missing when the temperature is unknown', async () => {
+    dashboardApi.getHabitableZone.mockResolvedValue({
+      ...HZ,
+      stellar_effective_temperature: null,
+      hz_status: 'Insufficient data',
+      edges_au: null,
+    });
+    renderPage(<Dashboard />);
+    const calc = panel('Goldilocks Zone Calculator');
+    fireEvent.change(within(calc).getByRole('combobox'), { target: { value: 'SYN-1 b' } });
+    fireEvent.click(within(calc).getByRole('button', { name: 'Calculate' }));
+    expect(await within(calc).findByText(/no usable temperature and luminosity/)).toBeTruthy();
+    expect(within(calc).queryByText(OUTSIDE_MODEL_RANGE_NOTE)).toBeNull();
   });
 
   it('keeps the other panels when one dataset fails, and retries it', async () => {

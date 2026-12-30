@@ -6,6 +6,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import PlanetDetail from '../pages/PlanetDetail';
 import { archiveValues, PLANET_PRESETS } from '../components/PlanetOrbitCanvas';
+import { OUTSIDE_MODEL_RANGE_NOTE } from '../utils/hzStatus';
 
 vi.mock('../components/ShapWaterfall', () => ({
   default: () => <div data-testid="waterfall" />,
@@ -42,6 +43,14 @@ describe('missing values are never replaced by plausible ones', () => {
     expect(text).toContain('no equilibrium temperature in the archive');
     expect(text).toContain('Discovery: not in archive');
     expect(text).not.toContain('~0 K');
+    expect(text).not.toContain('outside the model habitable zone');
+  });
+
+  it('says that the model does not cover the star, not that data is missing', () => {
+    const text = show({ hz_status: 'Outside model range', priority_score: 50, priority_rank: 3 });
+    expect(text).toContain('Its habitable zone position is not modelled.');
+    expect(text.split(OUTSIDE_MODEL_RANGE_NOTE)).toHaveLength(3); // next to the badge and in the summary
+    expect(text).not.toContain('insufficient data');
     expect(text).not.toContain('outside the model habitable zone');
   });
 

@@ -1,3 +1,5 @@
+import { OUTSIDE_MODEL_RANGE } from './hzStatus';
+
 /**
  * Utility for Habitable Zone Donut Chart
  * Ensures all slices use the exact same denominator and sum to 100.0% +/- 0.1%
@@ -10,9 +12,10 @@ export function calculateHzPieData(hzDistribution, totalPlanets) {
   const inside = hzDistribution['Inside HZ'] || 0;
   const near = hzDistribution['Near HZ'] || 0;
   const outside = hzDistribution['Outside HZ'] || 0;
+  const outsideModel = hzDistribution[OUTSIDE_MODEL_RANGE] || 0;
   const insufficient = hzDistribution['Insufficient data'] || 0;
 
-  const sumAll = inside + near + outside + insufficient;
+  const sumAll = inside + near + outside + outsideModel + insufficient;
   const denominator = totalPlanets && totalPlanets > 0 ? totalPlanets : sumAll > 0 ? sumAll : 1;
 
   const rawSlices = [
@@ -33,6 +36,12 @@ export function calculateHzPieData(hzDistribution, totalPlanets) {
       value: outside,
       color: '#38bdf8',
       desc: 'Extreme hot/cold orbital regimes',
+    },
+    {
+      name: OUTSIDE_MODEL_RANGE,
+      value: outsideModel,
+      color: '#a78bfa',
+      desc: 'Star outside the 2600–7200 K the model was fitted for',
     },
     {
       name: 'Insufficient data',

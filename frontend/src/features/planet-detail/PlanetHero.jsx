@@ -1,6 +1,6 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import HzBadge from '../../components/HzBadge';
+import HzBadge, { HzStatusNote } from '../../components/HzBadge';
 import PlanetOrbitCanvas from '../../components/PlanetOrbitCanvas';
 import {
   formatDistance,
@@ -24,6 +24,7 @@ const PlanetHero = ({ planet, currentRank, currentScore, heurScore }) => (
               Discovery: {planet.discovery_method || 'not in archive'}
             </span>
           </div>
+          <HzStatusNote status={planet.hz_status} className="mb-2" />
 
           {/* Planetary Animated Title */}
           <h1 className="text-3xl sm:text-5xl font-black font-orbitron normal-case planet-font-animated tracking-wider">

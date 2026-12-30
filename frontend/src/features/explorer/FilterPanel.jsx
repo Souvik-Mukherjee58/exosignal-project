@@ -1,5 +1,6 @@
 import React from 'react';
 import SectionDivider from '../../components/SectionDivider';
+import { HzStatusNote } from '../../components/HzBadge';
 import { HZ_OPTIONS } from './constants';
 
 /** Section 01: quick presets, name search, habitable zone, minimum priority and sort controls. */
@@ -118,6 +119,7 @@ const FilterPanel = ({
               </option>
             ))}
           </select>
+          <HzStatusNote status={filters.hzStatus} className="mt-1" />
         </div>
 
         {/* Min Priority */}

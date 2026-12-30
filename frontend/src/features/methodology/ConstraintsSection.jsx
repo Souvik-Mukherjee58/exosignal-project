@@ -40,10 +40,11 @@ const ConstraintsSection = () => (
             03 // Habitable Zone Approximations
           </span>
           <p className="text-exosignal-text-secondary leading-relaxed">
-            Circumstellar habitable zone boundaries follow Kopparapu et al. (2013) 1D
-            radiative-convective models, which are valid for host stars of 2600–7200 K. 80 catalogue
-            planets orbit stars outside that range; their classification is an extrapolation. Lying
-            inside the zone does not show that a planet is habitable.
+            Circumstellar habitable zone boundaries follow Kopparapu et al. (2014) 1D
+            radiative-convective models for a planet of 1 Earth mass, fitted for host stars of
+            2600–7200 K. Planets of stars outside that range get the status “Outside model range”
+            instead of an extrapolated position. Lying inside the zone does not show that a planet
+            is habitable.
           </p>
         </div>
       </div>

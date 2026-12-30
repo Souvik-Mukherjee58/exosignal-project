@@ -1,6 +1,6 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import HzBadge from '../../components/HzBadge';
+import HzBadge, { HzStatusNote } from '../../components/HzBadge';
 import { PriorityScoreDisplay } from '../../components/PriorityBadge';
 import { formatRadius, formatMass, formatPeriod, getCleanHostStar } from '../../utils/formatters';
 
@@ -14,6 +14,7 @@ const PlanetCard = ({ planet, idx }) => (
         </span>
         <HzBadge status={planet.hz_status} className="font-mono" />
       </div>
+      <HzStatusNote status={planet.hz_status} className="mb-2" />
 
       <Link
         to={`/planet/${encodeURIComponent(planet.planet_name)}`}

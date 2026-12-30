@@ -43,7 +43,7 @@ describe('Analytics: loaded state', () => {
     expect(screen.getByRole('button', { name: /Population Overview\s*1,234/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Score Histograms/ })).toBeInTheDocument();
     expect(
-      screen.getByRole('button', { name: /Habitability & Methods\s*4 Classes/ })
+      screen.getByRole('button', { name: /Habitability & Methods\s*5 Classes/ })
     ).toBeInTheDocument();
     expect(
       screen.getByRole('button', { name: /PCA Outlier Clustering\s*3 Points/ })

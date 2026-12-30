@@ -4,12 +4,17 @@ import { useApiResource } from '../../hooks/useApiResource';
 import { useDebouncedValue } from '../../hooks/useDebouncedValue';
 import DashboardPanel from './DashboardPanel';
 import HabitableZoneBar from './HabitableZoneBar';
+import { OUTSIDE_MODEL_RANGE, OUTSIDE_MODEL_RANGE_NOTE } from '../../utils/hzStatus';
 
 const STATUS_STYLES = {
   'Inside HZ': 'text-emerald-300 border-emerald-500/40',
   'Near HZ': 'text-amber-300 border-amber-500/40',
   'Outside HZ': 'text-slate-300 border-slate-500/40',
+  [OUTSIDE_MODEL_RANGE]: 'text-violet-300 border-violet-500/40',
 };
+
+// The API returns no edges for such a star; its temperature says why.
+const isOutsideFit = (teff) => teff != null && (teff < 2600 || teff > 7200);
 
 const Row = ({ label, value }) => (
   <div className="flex justify-between gap-3">
@@ -18,7 +23,7 @@ const Row = ({ label, value }) => (
   </div>
 );
 
-/** Kopparapu et al. (2013) habitable zone of a planet's host star, and whether the planet orbits inside it. */
+/** Kopparapu et al. (2014) habitable zone of a planet's host star, and whether the planet orbits inside it. */
 const GoldilocksCalculator = () => {
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState('');
@@ -122,18 +127,19 @@ const GoldilocksCalculator = () => {
               </>
             ) : (
               <p className="text-exosignal-text-muted">
-                The host star has no usable temperature and luminosity (or lies outside 1,500–15,000
-                K), so its habitable zone cannot be computed.
+                {isOutsideFit(hz.stellar_effective_temperature)
+                  ? OUTSIDE_MODEL_RANGE_NOTE
+                  : 'The host star has no usable temperature and luminosity, so its habitable zone cannot be computed.'}
               </p>
             )}
           </div>
         )}
         <p className="mt-3 text-exosignal-text-subtle">
-          Habitable-zone edges from Kopparapu et al. (2013): conservative (runaway to maximum
-          greenhouse) and optimistic (recent Venus to early Mars). &ldquo;Inside HZ&rdquo; describes
-          only the orbit: at that distance, the star&apos;s light could allow liquid surface water
-          on a suitable planet. It does not mean the planet is habitable (its atmosphere and
-          composition are not considered) and is not evidence of life.
+          Habitable-zone edges from Kopparapu et al. (2014), for a planet of 1 Earth mass:
+          conservative (runaway to maximum greenhouse) and optimistic (recent Venus to early Mars).
+          &ldquo;Inside HZ&rdquo; describes only the orbit: at that distance, the star&apos;s light
+          could allow liquid surface water on a suitable planet. It does not mean the planet is
+          habitable (its atmosphere and composition are not considered) and is not evidence of life.
         </p>
       </div>
     </DashboardPanel>

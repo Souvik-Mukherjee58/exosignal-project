@@ -1,4 +1,5 @@
 import { formatPriority, formatDistance } from '../../utils/formatters';
+import { OUTSIDE_MODEL_RANGE, OUTSIDE_MODEL_RANGE_NOTE } from '../../utils/hzStatus';
 
 // Text and presets derived from one planet record, for the Ranking Summary, the follow-up methods and the orbit view.
 export const getDynamicExplanation = (planet) => {
@@ -12,7 +13,9 @@ export const getDynamicExplanation = (planet) => {
         ? 'It orbits near the model habitable zone boundary.'
         : planet.hz_status === 'Outside HZ'
           ? 'It orbits outside the model habitable zone.'
-          : 'Its habitable zone position is unknown (insufficient data).';
+          : planet.hz_status === OUTSIDE_MODEL_RANGE
+            ? `Its habitable zone position is not modelled. ${OUTSIDE_MODEL_RANGE_NOTE}`
+            : 'Its habitable zone position is unknown (insufficient data).';
 
   const teqDesc = planet.equilibrium_temperature
     ? `an equilibrium temperature of ~${Math.round(planet.equilibrium_temperature)} K`
