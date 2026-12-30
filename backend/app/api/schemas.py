@@ -31,7 +31,11 @@ class PlanetResponse(BaseModel):
     orbital_period: Optional[float] = Field(None, description="Orbital period in days")
     equilibrium_temperature: Optional[float] = Field(None, description="Equilibrium temperature in Kelvin")
     distance: Optional[float] = Field(None, description="Distance to star system in parsecs")
-    hz_status: Optional[str] = Field(None, description="Habitable zone status")
+    hz_status: Optional[str] = Field(
+        None,
+        description="Habitable zone status: Inside HZ, Near HZ, Outside HZ, Outside model range (the star's "
+        "temperature is outside the 2600-7200 K the model was fitted for) or Insufficient data",
+    )
     anomaly_score: Optional[float] = Field(
         None,
         ge=0.0,

@@ -66,5 +66,7 @@ class HabitableZoneResponse(BaseModel):
     semi_major_axis: Optional[float] = Field(None, description="AU")
     hz_status: Optional[str] = None
     edges_au: Optional[HabitableZoneEdges] = Field(
-        None, description="Kopparapu et al. (2013) edges; null when the star is outside the fit or lacks data"
+        None,
+        description="Kopparapu et al. (2014) edges for 1 Earth mass; null when the star is outside the fit "
+        "(2600-7200 K) or lacks data",
     )
