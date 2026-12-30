@@ -21,7 +21,11 @@ const PlanetGrid = ({ paginatedPlanets, isFavorite, toggleFavorite, setInspectin
         >
           <div>
             <div className="flex items-center justify-between mb-2">
-              <HzBadge status={planet.hz_status} className="font-mono" />
+              <HzBadge
+                status={planet.hz_status}
+                extrapolated={planet.hz_extrapolated}
+                className="font-mono"
+              />
               <button
                 onClick={() => toggleFavorite(planet)}
                 className="text-base transition-transform hover:scale-125"

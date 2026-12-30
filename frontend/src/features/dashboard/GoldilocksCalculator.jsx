@@ -4,7 +4,8 @@ import { useApiResource } from '../../hooks/useApiResource';
 import { useDebouncedValue } from '../../hooks/useDebouncedValue';
 import DashboardPanel from './DashboardPanel';
 import HabitableZoneBar from './HabitableZoneBar';
-import { OUTSIDE_MODEL_RANGE, OUTSIDE_MODEL_RANGE_NOTE } from '../../utils/hzStatus';
+import { HzExtrapolatedBadge } from '../../components/HzBadge';
+import { NO_EDGES_NOTE, OUTSIDE_MODEL_RANGE, hzStatusNote } from '../../utils/hzStatus';
 
 const STATUS_STYLES = {
   'Inside HZ': 'text-emerald-300 border-emerald-500/40',
@@ -15,6 +16,14 @@ const STATUS_STYLES = {
 
 // The API returns no edges for such a star; its temperature says why.
 const isOutsideFit = (teff) => teff != null && (teff < 2600 || teff > 7200);
+
+const NO_DATA_NOTE =
+  'The host star has no usable temperature and luminosity, so its habitable zone cannot be computed.';
+
+/** Why there is no zone to draw. */
+const missingZoneNote = (hz) =>
+  hzStatusNote(hz.hz_status, hz.hz_extrapolated) ||
+  (isOutsideFit(hz.stellar_effective_temperature) ? NO_EDGES_NOTE : NO_DATA_NOTE);
 
 const Row = ({ label, value }) => (
   <div className="flex justify-between gap-3">
@@ -87,12 +96,15 @@ const GoldilocksCalculator = () => {
                 {hz.planet_name}{' '}
                 <span className="text-exosignal-text-muted">orbiting {hz.stellar_name}</span>
               </p>
-              <span
-                className={`rounded-full border px-2.5 py-0.5 ${
-                  STATUS_STYLES[hz.hz_status] || 'text-slate-400 border-slate-600'
-                }`}
-              >
-                {hz.hz_status}
+              <span className="flex flex-wrap items-center justify-end gap-1">
+                <span
+                  className={`rounded-full border px-2.5 py-0.5 ${
+                    STATUS_STYLES[hz.hz_status] || 'text-slate-400 border-slate-600'
+                  }`}
+                >
+                  {hz.hz_status}
+                </span>
+                <HzExtrapolatedBadge status={hz.hz_status} extrapolated={hz.hz_extrapolated} />
               </span>
             </div>
             {hz.edges_au ? (
@@ -126,11 +138,7 @@ const GoldilocksCalculator = () => {
                 </dl>
               </>
             ) : (
-              <p className="text-exosignal-text-muted">
-                {isOutsideFit(hz.stellar_effective_temperature)
-                  ? OUTSIDE_MODEL_RANGE_NOTE
-                  : 'The host star has no usable temperature and luminosity, so its habitable zone cannot be computed.'}
-              </p>
+              <p className="text-exosignal-text-muted">{missingZoneNote(hz)}</p>
             )}
           </div>
         )}

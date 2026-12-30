@@ -12,9 +12,17 @@ const PlanetCard = ({ planet, idx }) => (
         <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-space-inset border border-exosignal-cyan/30 text-exosignal-cyan">
           Target #{idx + 1}
         </span>
-        <HzBadge status={planet.hz_status} className="font-mono" />
+        <HzBadge
+          status={planet.hz_status}
+          extrapolated={planet.hz_extrapolated}
+          className="font-mono"
+        />
       </div>
-      <HzStatusNote status={planet.hz_status} className="mb-2" />
+      <HzStatusNote
+        status={planet.hz_status}
+        extrapolated={planet.hz_extrapolated}
+        className="mb-2"
+      />
 
       <Link
         to={`/planet/${encodeURIComponent(planet.planet_name)}`}

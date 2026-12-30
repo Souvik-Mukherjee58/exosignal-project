@@ -6,7 +6,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import PlanetDetail from '../pages/PlanetDetail';
 import { archiveValues, PLANET_PRESETS } from '../components/PlanetOrbitCanvas';
-import { OUTSIDE_MODEL_RANGE_NOTE } from '../utils/hzStatus';
+import { EXTRAPOLATED_NOTE, OUTSIDE_MODEL_RANGE_NOTE } from '../utils/hzStatus';
 
 vi.mock('../components/ShapWaterfall', () => ({
   default: () => <div data-testid="waterfall" />,
@@ -52,6 +52,18 @@ describe('missing values are never replaced by plausible ones', () => {
     expect(text.split(OUTSIDE_MODEL_RANGE_NOTE)).toHaveLength(3); // next to the badge and in the summary
     expect(text).not.toContain('insufficient data');
     expect(text).not.toContain('outside the model habitable zone');
+  });
+
+  it('says that a position is extrapolated', () => {
+    const planet = { hz_status: 'Inside HZ', priority_score: 50, priority_rank: 3 };
+    const text = show({ ...planet, hz_extrapolated: true });
+    expect(text).toContain('Its orbit lies inside the model habitable zone');
+    expect(text.split(EXTRAPOLATED_NOTE)).toHaveLength(3); // next to the badge and in the summary
+  });
+
+  it('does not call a modelled position extrapolated', () => {
+    const planet = { hz_status: 'Inside HZ', priority_score: 50, priority_rank: 3 };
+    expect(show({ ...planet, hz_extrapolated: false })).not.toMatch(/extrapolated/i);
   });
 
   it('shows no rank shift when there is none', () => {

@@ -19,12 +19,21 @@ const PlanetHero = ({ planet, currentRank, currentScore, heurScore }) => (
         {/* Left specs & Title */}
         <div className="lg:col-span-8">
           <div className="flex items-center space-x-3 mb-2">
-            <HzBadge status={planet.hz_status} size="lg" className="font-mono" />
+            <HzBadge
+              status={planet.hz_status}
+              extrapolated={planet.hz_extrapolated}
+              size="lg"
+              className="font-mono"
+            />
             <span className="text-xs font-mono text-exosignal-text-muted">
               Discovery: {planet.discovery_method || 'not in archive'}
             </span>
           </div>
-          <HzStatusNote status={planet.hz_status} className="mb-2" />
+          <HzStatusNote
+            status={planet.hz_status}
+            extrapolated={planet.hz_extrapolated}
+            className="mb-2"
+          />
 
           {/* Planetary Animated Title */}
           <h1 className="text-3xl sm:text-5xl font-black font-orbitron normal-case planet-font-animated tracking-wider">

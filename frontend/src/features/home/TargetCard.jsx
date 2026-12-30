@@ -11,7 +11,7 @@ const TargetCard = ({ target, rankLabel, scoreLabel, accentText, accentBorder, t
     <div>
       <div className="flex items-center justify-between gap-2 mb-3">
         <span className={`text-xs font-mono font-bold ${accentText}`}>{rankLabel}</span>
-        <HzBadge status={target.hz} size="md" />
+        <HzBadge status={target.hz} extrapolated={target.hzExtrapolated} size="md" />
       </div>
       <Link
         to={`/planet/${encodeURIComponent(target.name)}`}

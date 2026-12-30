@@ -120,7 +120,10 @@ const ShapInspector = ({
         <div className="flex flex-wrap items-center justify-between gap-3 bg-space-inset p-4 rounded-xl border border-purple-500/20 font-mono text-xs">
           <div className="flex items-center space-x-3">
             <span className="text-white font-bold text-sm">{activeShapPlanet.planet_name}</span>
-            <HzBadge status={activeShapPlanet.hz_status} />
+            <HzBadge
+              status={activeShapPlanet.hz_status}
+              extrapolated={activeShapPlanet.hz_extrapolated}
+            />
             <span className="text-exosignal-text-muted">
               Radius: {formatRadius(activeShapPlanet.planet_radius)} • Period:{' '}
               {formatPeriod(activeShapPlanet.orbital_period)}

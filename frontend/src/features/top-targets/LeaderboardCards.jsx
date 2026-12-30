@@ -38,7 +38,12 @@ const LeaderboardCards = ({
               <span className="font-bold text-amber-400">#{pRank}</span>
               <span className="text-exosignal-text-muted"> · {getCleanHostStar(planet)}</span>
             </span>
-            <HzBadge status={planet.hz_status} size="md" className="shrink-0" />
+            <HzBadge
+              status={planet.hz_status}
+              extrapolated={planet.hz_extrapolated}
+              size="md"
+              className="shrink-0"
+            />
           </div>
           <div className="flex items-center justify-between gap-2">
             <Link

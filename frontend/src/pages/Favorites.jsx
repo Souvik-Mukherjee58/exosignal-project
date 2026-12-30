@@ -2,6 +2,7 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import { useFavorites } from '../context/FavoritesContext';
 import { formatAnomaly, formatDistance, getHZColor, getCleanHostStar } from '../utils/formatters';
+import { HzExtrapolatedBadge } from '../components/HzBadge';
 import { hzStatusNote } from '../utils/hzStatus';
 import { motion } from 'framer-motion';
 import { PriorityScoreDisplay } from '../components/PriorityBadge';
@@ -89,12 +90,16 @@ const Favorites = () => {
                 </td>
                 <td className="px-6 py-4">
                   <span
-                    title={hzStatusNote(planet.hz_status)}
+                    title={hzStatusNote(planet.hz_status, planet.hz_extrapolated)}
                     className={`inline-block whitespace-nowrap text-xs px-2 py-1 rounded-full font-semibold text-space-void
                     ${getHZColor(planet.hz_status)}`}
                   >
                     {planet.hz_status || 'Insufficient data'}
-                  </span>
+                  </span>{' '}
+                  <HzExtrapolatedBadge
+                    status={planet.hz_status}
+                    extrapolated={planet.hz_extrapolated}
+                  />
                 </td>
                 <td className="px-6 py-4">
                   <button

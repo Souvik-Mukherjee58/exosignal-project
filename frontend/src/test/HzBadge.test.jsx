@@ -2,7 +2,7 @@ import React from 'react';
 import { describe, it, expect } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import HzBadge, { HzStatusNote, hzBadgeTone } from '../components/HzBadge';
-import { OUTSIDE_MODEL_RANGE_NOTE } from '../utils/hzStatus';
+import { EXTRAPOLATED_NOTE, OUTSIDE_MODEL_RANGE_NOTE } from '../utils/hzStatus';
 
 // One badge for the habitable-zone status (audit finding F-13): nine copies had drifted apart in colour and text.
 describe('HzBadge', () => {
@@ -49,6 +49,35 @@ describe('HzBadge', () => {
       OUTSIDE_MODEL_RANGE_NOTE
     );
     expect(container).toHaveTextContent('2600–7200 K');
+  });
+
+  it('marks a position that rests on an extrapolation and explains the mark', () => {
+    for (const status of ['Inside HZ', 'Near HZ', 'Outside HZ']) {
+      const { container, unmount } = render(
+        <>
+          <HzBadge status={status} extrapolated className="font-mono" />
+          <HzStatusNote status={status} extrapolated />
+        </>
+      );
+      expect(screen.getByText(status)).toHaveAttribute('title', EXTRAPOLATED_NOTE);
+      expect(screen.getByText('extrapolated')).toHaveAttribute('title', EXTRAPOLATED_NOTE);
+      expect(container.firstChild.className).toContain('font-mono');
+      expect(screen.getByText(EXTRAPOLATED_NOTE)).toBeInTheDocument();
+      unmount();
+    }
+    expect(EXTRAPOLATED_NOTE).toContain('does not show that it is correct');
+  });
+
+  it('shows no such mark without a position or without the flag', () => {
+    render(
+      <>
+        <HzBadge status="Insufficient data" extrapolated />
+        <HzBadge status="Outside model range" extrapolated />
+        <HzBadge status="Inside HZ" extrapolated={false} />
+        <HzBadge status="Near HZ" extrapolated={null} />
+      </>
+    );
+    expect(screen.queryByText('extrapolated')).toBeNull();
   });
 
   it('explains no other status', () => {

@@ -12,7 +12,7 @@ import {
   spectralClassOf,
 } from '../features/dashboard/dashboardScales';
 import { ringPath } from '../features/dashboard/PlanetTypesRings';
-import { OUTSIDE_MODEL_RANGE_NOTE } from '../utils/hzStatus';
+import { EXTRAPOLATED_NOTE, NO_EDGES_NOTE, OUTSIDE_MODEL_RANGE_NOTE } from '../utils/hzStatus';
 
 // All data below is SYNTHETIC TEST DATA.
 const SUMMARY = {
@@ -171,6 +171,26 @@ describe('Dashboard page', () => {
     await within(calc).findByText('Outside model range');
     expect(within(calc).getByText(OUTSIDE_MODEL_RANGE_NOTE)).toBeTruthy();
     expect(within(calc).queryByText(/no usable temperature/)).toBeNull();
+  });
+
+  it.each([
+    [true, EXTRAPOLATED_NOTE, 1],
+    [null, NO_EDGES_NOTE, 0], // a catalog that does not record the flag
+  ])('shows an extrapolated status without edges (flag %s)', async (flag, note, badges) => {
+    dashboardApi.getHabitableZone.mockResolvedValue({
+      ...HZ,
+      stellar_effective_temperature: 2566,
+      hz_status: 'Inside HZ',
+      hz_extrapolated: flag,
+      edges_au: null,
+    });
+    renderPage(<Dashboard />);
+    const calc = panel('Goldilocks Zone Calculator');
+    fireEvent.change(within(calc).getByRole('combobox'), { target: { value: 'SYN-1 b' } });
+    fireEvent.click(within(calc).getByRole('button', { name: 'Calculate' }));
+    expect(await within(calc).findByText('Inside HZ')).toBeTruthy();
+    expect(within(calc).getByText(note)).toBeTruthy();
+    expect(within(calc).queryAllByText('extrapolated')).toHaveLength(badges);
   });
 
   it('says that data is missing when the temperature is unknown', async () => {
