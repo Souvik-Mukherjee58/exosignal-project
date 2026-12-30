@@ -61,15 +61,16 @@ def test_the_committed_catalog_conforms_unchanged(committed: pa.Table) -> None:
     assert conformed.schema.equals(CATALOG_SCHEMA)  # names, order, types and nullability
     for name in committed.column_names:
         assert conformed.column(name).equals(committed.column(name)), name
-    for name in OPTIONAL_COLUMNS:
+    for name in set(OPTIONAL_COLUMNS) - set(committed.column_names):
         assert conformed.column(name).null_count == conformed.num_rows
 
 
 def test_the_schema_declares_the_measured_columns_and_types(committed: pa.Table) -> None:
-    assert CATALOG_SCHEMA.names[: committed.num_columns] == committed.column_names
+    required = [name for name in committed.column_names if name not in OPTIONAL_COLUMNS]
+    assert CATALOG_SCHEMA.names[: len(required)] == required
     for field in committed.schema:
         assert CATALOG_SCHEMA.field(field.name).type == field.type, field.name
-    assert set(REQUIRED_COLUMNS) == set(committed.column_names)
+    assert set(REQUIRED_COLUMNS) == set(required)
     assert set(CATALOG_SCHEMA.names) == set(REQUIRED_COLUMNS) | set(OPTIONAL_COLUMNS)
     assert [f.name for f in CATALOG_SCHEMA if not f.nullable] == ["planet_name"]
     assert CATALOG_SCHEMA.field("mass_source").type == pa.string()
@@ -284,7 +285,8 @@ def test_the_engine_table_has_the_column_types_read_parquet_gives(isolated: None
     expected: List[Any] = raw.execute("DESCRIBE planets").fetchall()
     described = {r[0]: r[1] for r in engine.get_cursor().execute("DESCRIBE planets").fetchall()}
     assert [(name, described.get(name)) for name, typ, *_ in expected] == [(name, typ) for name, typ, *_ in expected]
-    assert list(described)[: len(expected)] == [name for name, *_ in expected]  # same order
+    required = [name for name, *_ in expected if name not in OPTIONAL_COLUMNS]
+    assert list(described)[: len(required)] == required  # same order
     assert {k: v for k, v in described.items() if k in OPTIONAL_COLUMNS} == {
         "mass_source": "VARCHAR",
         "mass_is_estimated": "BOOLEAN",
