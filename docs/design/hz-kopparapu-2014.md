@@ -1,13 +1,13 @@
 # Habitable zone: Kopparapu et al. (2014) coefficients and an enforced temperature range
 
-Status: decided by the owner (Souvik), 2026-12-30. Phase 1: code and compare report. **The served artifact is not updated yet.**
+Status: decided by the owner (Souvik), 2026-12-30; item 3 revised by the owner on the same day. Phase 1: code and compare report. **The served artifact is not updated yet.**
 
 ## Decision
 
 1. All four edges use Kopparapu et al. (2014), Table 1, the 1-Earth-mass rows.
-2. The fit is used only for 2600 K ≤ T_eff ≤ 7200 K, both ends included.
-3. A star with a known temperature outside that range gets a new status, `Outside model range`.
-   A star without a temperature stays `Insufficient data`.
+2. The fit is valid for 2600 K ≤ T_eff ≤ 7200 K, both ends included.
+3. Outside that range a status is given only if extrapolating does not change it, and it is marked `hz_extrapolated`. If it does change, the
+   status is `Outside model range`. A star without a temperature stays `Insufficient data`.
 4. The 1-Earth-mass assumption is documented as a limitation.
 
 ## Source
@@ -27,30 +27,64 @@ The values were read from the PDF by a script and compared as exact decimals wit
 
 - **One source.** Before, one row came from this table and three rows from a source nobody could identify. Edges from different
   model runs are not consistent with each other: the width of the zone then depends on which rows were mixed.
-- **An enforced range.** The polynomial is a fit. Outside its range it still returns a number, but no model run supports it. The code
-  accepted 1500-15000 K, so 55 planets had a status that the paper does not support.
+- **A visible range.** The polynomial is a fit. Outside its range it still returns a number, but no model run supports it. The code
+  accepted 1500-15000 K, so 55 planets had a status that the paper does not support, and nothing said so.
 - **A separate status.** "Insufficient data" says that a measurement is missing. For these stars nothing is missing; the model does not
-  cover them. One word for both would send a reader looking for data that exists.
+  give a dependable answer. One word for both would send a reader looking for data that exists.
 
-## How each layer treats `Outside model range`
+## The rule for stars outside the range (revised)
 
-| Layer                                               | Treatment                                                                                                     |
-| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| `app/habitable_zone.py`                             | the one place for the coefficients, the range (`TEFF_RANGE_K`) and the status names                           |
-| Catalog build                                       | status set from the temperature alone, also when the luminosity or the orbit is unknown                       |
-| `hz_inner_edge`, `hz_outer_edge`, `insolation_flux` | empty, as for a star outside the old range                                                                    |
-| `hz_data_available`                                 | false: there is no classification to use                                                                      |
-| Catalog schema                                      | `hz_status` is a string column; no change                                                                     |
-| Ranking feature `hz_proximity_score`                | 0.30, exactly the value of a missing status. No number is extrapolated                                        |
-| Target score                                        | 0.30 for the habitable-zone part, exactly as for a missing status                                             |
-| API                                                 | returned in `hz_status`, accepted by the `hz_status` filter, counted in `hz_distribution`; `edges_au` is null |
-| Frontend                                            | its own badge and explanation, an option in the filter, its own slice in the counts                           |
+The first version of this decision gave every star outside 2600-7200 K the status `Outside model range` (the _strict_ rule). The compare
+report showed two bad effects, so the owner revised it on the same day, before any artifact was built:
 
-**0.30 is not a neutral value.** It lies above `Outside HZ` (0.15). A planet that moves from `Outside HZ` to the new status therefore
-gains, and one that moves from `Inside HZ` (1.0) loses. This rule already applied to missing data; the report below shows its effect.
+- **TRAPPIST-1 lost its status** although its star, at 2566 K, is only 34 K (1.3%) below the range.
+- **Planets rose for no physical reason.** The new status scored 0.30, as missing data does, and `Outside HZ` scores 0.15. WASP-33 b, far
+  too close to its star for any habitable zone, went from rank 25 to 13.
 
-**Precedence.** A star outside the range gets the new status even if its luminosity or its planet's orbit is also unknown, because its
-temperature alone rules the model out. `hz_coefficient_options.py` counts such planets as "Insufficient data", so the numbers differ by them.
+**The revised rule.** For a star outside the range the status is computed twice:
+
+1. at the star's real temperature, which extrapolates the fit;
+2. at the nearest end of the range, 2600 or 7200 K.
+
+Luminosity and orbit are the same both times.
+
+| Star's temperature | The two results | `hz_status`           | `hz_extrapolated` |
+| ------------------ | --------------- | --------------------- | ----------------- |
+| 2600-7200 K        | (not needed)    | the position          | false             |
+| Outside the range  | the same        | that result           | true              |
+| Outside the range  | different       | `Outside model range` | true              |
+| Unknown            | (none)          | `Insufficient data`   | false             |
+
+Two cases follow from the rule and are easy to miss:
+
+- **The fit can break down.** Far above the range the polynomial gives a negative flux for some edge, so there is no position at the real
+  temperature. That differs from the position at 7200 K, so the status is `Outside model range`.
+- **The luminosity or the orbit is unknown.** Neither computation gives a position. They agree on `Insufficient data`, which is also the truth:
+  a measurement is missing. `hz_extrapolated` is true, because it says only that the star is outside the range. The interface shows
+  the badge "extrapolated" only next to a position.
+
+**What agreement does not show.** It shows that the status does not depend on the extrapolation. It does **not** show that the status is
+correct. Both results use the same polynomial, and no climate model was run for such a star. The test also gets weaker with distance from the
+range: for a star of 10000 K, 7200 K is a poor stand-in.
+
+## How each layer treats it
+
+| Layer                                               | Treatment                                                                                                                           |
+| --------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `app/habitable_zone.py`                             | the one place for the coefficients, the range, the status names, the rule (`classify`) and the score of each status                 |
+| `hz_inner_edge`, `hz_outer_edge`, `insolation_flux` | empty outside the range, as before the revision: the two computations agree on the status, not on the edges                         |
+| `hz_data_available`                                 | true when there is a position, extrapolated or not                                                                                  |
+| Catalog schema                                      | new optional column `hz_extrapolated` (bool). Optional, because the served artifact does not have it; it is then null               |
+| Ranking feature and target score                    | a position scores the same whether it is extrapolated or not; `Outside model range` scores as below                                 |
+| API                                                 | new field `hz_extrapolated` (true, false, or null when the artifact does not record it) wherever `hz_status` is returned per planet |
+| Frontend                                            | a badge "extrapolated" with a short explanation next to the status                                                                  |
+
+### Score of `Outside model range`
+
+It is treated like a missing value, **but never better than `Outside HZ`**: its score is `min(missing, Outside HZ)` = min(0.30, 0.15) = 0.15.
+The missing value is always the higher one, so the limit applies to every planet with this status. The weight of the zone in the target
+score is positive, and the ranking model sees the same number for both statuses. So a planet cannot score higher by having this status
+than by having `Outside HZ`. Missing data itself keeps 0.30: that rule is older and not part of this decision.
 
 ## Limitation: 1 Earth mass
 
@@ -63,13 +97,14 @@ We use 1 Earth mass for every planet:
 
 ## Failure modes
 
-| Failure                                           | Effect                                         | Protection                                                                    |
-| ------------------------------------------------- | ---------------------------------------------- | ----------------------------------------------------------------------------- |
-| The code is deployed with the old artifact        | the API returns new edges with old statuses    | the provenance and edge tests fail until the artifact is rebuilt              |
-| A coefficient is mistyped                         | wrong edges for every planet                   | a test holds all 20 values, and the Sun's edges, against the paper            |
-| A second range check with other limits is added   | layers disagree                                | one constant; boundary tests at 2599, 2600, 7200 and 7201 K                   |
-| A reader takes the new status for "not habitable" | wrong conclusion, for example about TRAPPIST-1 | the explanation next to the badge says that the model does not cover the star |
-| A temperature is revised across 2600 K            | the status changes with the next snapshot      | none; TRAPPIST-1 (2566 K) is 34 K below the limit                             |
+| Failure                                                         | Effect                                                             | Protection                                                         |
+| --------------------------------------------------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------ |
+| The code is deployed with the old artifact                      | the API returns new edges with old statuses                        | the provenance and edge tests fail until the artifact is rebuilt   |
+| A coefficient is mistyped                                       | wrong edges for every planet                                       | a test holds all 20 values, and the Sun's edges, against the paper |
+| A second range check with other limits is added                 | layers disagree                                                    | one constant; boundary tests at 2599, 2600, 7200 and 7201 K        |
+| A reader takes an extrapolated status for a modelled one        | too much trust, for example in TRAPPIST-1 e                        | the badge "extrapolated" and its explanation; the flag in the API  |
+| The extrapolation is wrong in the same way at both temperatures | a wrong status that looks stable                                   | none: agreement is not evidence of correctness                     |
+| A temperature is revised across 2600 K                          | the flag changes; the status only if it depends on the temperature | the rule itself                                                    |
 
 ## What the compare report must show
 
@@ -77,6 +112,8 @@ Status counts, every planet whose status changed, rank correlation and top-k ove
 the evaluation metrics before and after, and every well-known planet that lost its status.
 
 ## Compare report
+
+> This section still describes the strict rule. It is replaced after the new scratch rebuild.
 
 Measured on 2026-12-30: AMD Ryzen 7 8840HS, 32 GB RAM, Windows 11, Python 3.11.15. Before: catalog `v1_2026-10-29` (6451 planets, 4643
 ranked). After: a scratch rebuild from the same raw snapshot, `v2_2026-12-30-hz2014`. It is not registered and not in the repository.
