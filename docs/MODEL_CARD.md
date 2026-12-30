@@ -75,7 +75,7 @@ All values are **provisional**: they use unverified labels. Evaluated across **2
 
 ---
 
-5. **Habitable Zone Extrapolation**: The Kopparapu et al. (2013) polynomials are valid for host stars of 2600–7200 K; 80 catalog planets orbit stars outside that range.
+5. **Habitable Zone Range and Mass**: The Kopparapu et al. (2014) polynomials hold for host stars of 2600–7200 K and are used for 1 Earth mass whatever the planet's mass. The code gives the 80 catalog planets of stars outside that range the status `Outside model range`, which the model scores as a missing value. Artifact `v1_2026-10-29` was built before this rule and still extrapolates ([design](design/hz-kopparapu-2014.md)).
 6. **Earth Similarity Index**: Uses equilibrium instead of surface temperature and normalises the weights to sum to 1, unlike the published $w_i/n$ exponents.
 7. **Missing Values**: Median imputation (ranking and anomaly models) and neutral defaults (heuristic score) are modelling assumptions, not measurements.
 8. **Anomaly Scores**: Exploratory statistical outlier scores. They are not evidence of extraterrestrial activity.

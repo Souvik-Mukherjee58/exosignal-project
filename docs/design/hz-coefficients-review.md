@@ -1,6 +1,7 @@
 # Review: the habitable-zone coefficients and temperature range
 
-Status: **needs the owner's decision** (2026-12-28). No value was changed.
+Status: decided on 2026-12-30: all rows from the 2014 paper, range 2600-7200 K. See [hz-kopparapu-2014.md](hz-kopparapu-2014.md).
+The text below is the evidence as it was on 2026-12-28; "the code" means the code before that decision.
 
 ## What is wrong
 
@@ -78,4 +79,4 @@ rebuilt catalog and model, and ranks can move. That effect was not computed.
 2. Choose **one** source for all four rows, and the temperature range.
 3. Change the values in one commit with a rebuilt catalog, then update `tests/test_hz_values_recorded.py` and the citation.
 
-`tests/test_hz_values_recorded.py` only records today's values, so that a change is deliberate. It does not say they are right.
+`tests/test_hz_values_recorded.py` only recorded the values of 2026-12-28. Since the decision it holds them against the paper.
