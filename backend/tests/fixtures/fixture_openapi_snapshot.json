@@ -442,7 +442,7 @@
                 "type": "null"
               }
             ],
-            "description": "Kopparapu et al. (2013) edges; null when the star is outside the fit or lacks data"
+            "description": "Kopparapu et al. (2014) edges for 1 Earth mass; null when the star is outside the fit (2600-7200 K) or lacks data"
           },
           "hz_status": {
             "anyOf": [
@@ -769,7 +769,7 @@
                 "type": "null"
               }
             ],
-            "description": "Habitable zone status",
+            "description": "Habitable zone status: Inside HZ, Near HZ, Outside HZ, Outside model range (the star's temperature is outside the 2600-7200 K the model was fitted for) or Insufficient data",
             "title": "Hz Status"
           },
           "is_jwst_target": {
@@ -1378,7 +1378,7 @@
                 "type": "null"
               }
             ],
-            "description": "Habitable zone status",
+            "description": "Habitable zone status: Inside HZ, Near HZ, Outside HZ, Outside model range (the star's temperature is outside the 2600-7200 K the model was fitted for) or Insufficient data",
             "title": "Hz Status"
           },
           "is_jwst_target": {
@@ -2594,7 +2594,7 @@
             }
           },
           {
-            "description": "Filter by habitable zone status (Inside HZ, Near HZ, Outside HZ)",
+            "description": "Filter by habitable zone status (Inside HZ, Near HZ, Outside HZ, Outside model range, Insufficient data)",
             "in": "query",
             "name": "hz_status",
             "required": false,
@@ -2607,7 +2607,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Filter by habitable zone status (Inside HZ, Near HZ, Outside HZ)",
+              "description": "Filter by habitable zone status (Inside HZ, Near HZ, Outside HZ, Outside model range, Insufficient data)",
               "title": "Hz Status"
             }
           },
