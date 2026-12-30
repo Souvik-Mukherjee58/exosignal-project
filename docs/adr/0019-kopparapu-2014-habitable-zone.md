@@ -36,7 +36,9 @@ The code also used the fit for stars of 1500-15000 K, although it was made for 2
 - TRAPPIST-1 (2566 K) keeps its statuses, marked as extrapolated.
 - **Agreement shows that the status does not depend on the extrapolation, not that it is correct.** Both computations use the same polynomial,
   and no climate model covers these stars.
-- The effect on ranks and metrics is in the compare report.
+- In the scratch rebuild 21 planets change status, the top 10 and top 50 keep their planets, and the production model's average precision
+  falls from 0.4597 to 0.4437, on unverified labels. The first rule gave 0.4087.
+- `Outside model range` is rare: 9 planets, none ranked. The fit gives no zone at all for their stars.
 - Until the artifact is updated, the code and the served catalog disagree. Six tests and `reproduce_artifact.py` fail on purpose.
 - **1 Earth mass is assumed for every planet.** For 0.1 and 5 Earth masses the paper moves the inner conservative edge by about 10% and 7%
   in flux. For a gas giant, `Inside HZ` describes only the orbit.

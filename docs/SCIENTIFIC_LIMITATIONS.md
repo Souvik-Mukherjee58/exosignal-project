@@ -29,8 +29,8 @@ What is measured, derived, assumed and unknown in ExoSignal. Last reviewed 2026-
 3. **Scores of ineligible planets.** The artifact stores model outputs for planets that do not transit (Proxima Cen b:
    99.99). The API no longer serves them; the file still contains them.
 4. **Habitable zone.** The polynomials hold for host stars of 2600–7200 K. 80 catalog planets orbit stars outside that range; this artifact
-   still extrapolates for 55 of them, among them TRAPPIST-1 (2566 K). The code no longer does
-   ([hz-kopparapu-2014.md](design/hz-kopparapu-2014.md)). Every planet is treated as one of 1 Earth mass.
+   extrapolates for 55 of them without saying so, among them TRAPPIST-1 (2566 K). The code now marks such a status and gives it only if
+   it does not depend on the extrapolation, which is no proof that it is correct ([hz-kopparapu-2014.md](design/hz-kopparapu-2014.md)). Every planet is treated as one of 1 Earth mass.
 5. **Earth Similarity Index.** Uses equilibrium temperature and weights normalised to 1, unlike the published form.
 6. **Registry entry.** `n_features: 10` should be 21, and its metrics are null. Fixed for the next build only.
 7. **Catalog file.** `planets.parquet` was rebuilt on 2026-11-02 without updating its record; the record is corrected and the
