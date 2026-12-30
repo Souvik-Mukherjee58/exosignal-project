@@ -1,25 +1,51 @@
-"""DOCUMENTATION ONLY: records the habitable-zone values the app uses today, so that a change to them is deliberate.
+"""The habitable-zone values are those of the paper, digit by digit.
 
-This test does not say the values are right. They are under review: docs/design/hz-coefficients-review.md. If it fails, a
-value changed: that needs the owner's decision, a rebuilt catalog and an updated review document.
+Source: Kopparapu et al. (2014), ApJ 787, L29, read as arXiv 1404.5292v2: Table 1 (PDF page 12), the rows for 1 Earth
+mass; the temperature range is on PDF pages 1 and 9. If this test fails, a value changed: that needs the owner's decision,
+a rebuilt catalog and model, and an updated docs/design/hz-kopparapu-2014.md.
 """
+
+from decimal import Decimal
+from math import sqrt
 
 import pytest
 
 from app import habitable_zone
 
-RECORDED = {
-    "recent_venus": (1.776, 2.136e-4, 2.533e-8, -1.332e-11, -3.097e-15),
-    "runaway_greenhouse": (1.0385, 1.2456e-4, 1.4612e-8, -7.6345e-12, -1.7511e-15),
-    "maximum_greenhouse": (0.3507, 5.9578e-5, 1.6707e-9, -3.0058e-12, -5.5064e-16),
-    "early_mars": (0.3207, 5.4471e-5, 1.5275e-9, -2.7109e-12, -4.9364e-16),
+# As printed: S_eff,sun, then a, b, c, d as mantissa and power of ten.
+PAPER = {
+    "recent_venus": ("1.776", "2.136e-4", "2.533e-8", "-1.332e-11", "-3.097e-15"),
+    "runaway_greenhouse": ("1.107", "1.332e-4", "1.58e-8", "-8.308e-12", "-1.931e-15"),
+    "maximum_greenhouse": ("0.356", "6.171e-5", "1.698e-9", "-3.198e-12", "-5.575e-16"),
+    "early_mars": ("0.32", "5.547e-5", "1.526e-9", "-2.874e-12", "-5.011e-16"),
 }
+NAMES = ("S_eff_sun", "a", "b", "c", "d")
 
 
-@pytest.mark.documentation_only
-def test_the_recorded_values_and_their_source_comment() -> None:
-    # Found by its keys, not its name: another branch renames the constant.
-    used = [v for v in vars(habitable_zone).values() if isinstance(v, dict) and set(v) == set(RECORDED)]
-    assert used == [RECORDED]
-    assert (habitable_zone.TEFF_MIN, habitable_zone.TEFF_MAX) == (1500.0, 15000.0)
-    assert "Kopparapu et al. (2013" in str(habitable_zone.__doc__)
+def test_the_table_has_the_four_edges_and_nothing_else() -> None:
+    assert list(habitable_zone.COEFFICIENTS) == list(PAPER)
+    assert all(len(row) == 5 for row in habitable_zone.COEFFICIENTS.values())
+
+
+@pytest.mark.parametrize("edge", PAPER)
+@pytest.mark.parametrize("index", range(5), ids=NAMES)
+def test_every_coefficient_equals_the_paper(edge: str, index: int) -> None:
+    assert Decimal(repr(habitable_zone.COEFFICIENTS[edge][index])) == Decimal(PAPER[edge][index])
+
+
+def test_the_range_and_the_citation() -> None:
+    assert habitable_zone.TEFF_RANGE_K == (2600.0, 7200.0)
+    citation = str(habitable_zone.__doc__)
+    assert "Kopparapu et al. (2014), ApJ 787, L29" in citation and "1404.5292v2" in citation and "Table 1" in citation
+
+
+def test_the_suns_edges_follow_from_the_constants() -> None:
+    """At 5780 K the polynomial is its constant, so an edge is 1 / sqrt(S_eff_sun) AU."""
+    sun = habitable_zone.edges_au(5780.0, 1.0)
+    assert sun == pytest.approx({edge: 1 / sqrt(float(row[0])) for edge, row in PAPER.items()}, rel=1e-12)
+    assert {edge: round(au, 4) for edge, au in sun.items()} == {
+        "recent_venus": 0.7504,
+        "runaway_greenhouse": 0.9504,
+        "maximum_greenhouse": 1.6760,
+        "early_mars": 1.7678,
+    }

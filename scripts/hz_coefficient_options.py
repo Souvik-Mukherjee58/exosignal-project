@@ -2,12 +2,12 @@
 
     cd backend && python ../scripts/hz_coefficient_options.py
 
-Evidence for docs/design/hz-coefficients-review.md. Offline; writes nothing and changes nothing in the app. The formula
-is repeated here on purpose, so that other coefficients can be tried without touching the app's; the first check is
-that with the app's values it gives the stored hz_status of every planet.
+Evidence for docs/design/hz-coefficients-review.md, which led to docs/design/hz-kopparapu-2014.md. Offline; writes nothing
+and changes nothing in the app. The formula is repeated here on purpose, so that other coefficients can be tried without
+touching the app's; the first check is that with the values catalog v1_2026-10-29 was built with (BEFORE) it gives the
+stored hz_status of every planet. It knows no "Outside model range": such planets count as "Insufficient data" here.
 """
 
-import sys
 from collections import Counter
 from pathlib import Path
 from typing import Dict, Tuple
@@ -16,14 +16,19 @@ import numpy as np
 import pandas as pd
 
 BACKEND = Path(__file__).resolve().parents[1] / "backend"
-sys.path.insert(0, str(BACKEND))
-
-from app import habitable_zone  # noqa: E402 - needs the sys.path entry above
-from app.artifacts import resolve_active_artifact  # noqa: E402
 
 EDGES = ("recent_venus", "runaway_greenhouse", "maximum_greenhouse", "early_mars")
 Table = Dict[str, Tuple[float, ...]]
 
+# The app's values until 2026-12-30, with which catalog v1_2026-10-29 was built, and their temperature range.
+CATALOG = "v1_2026-10-29"
+BEFORE: Table = {
+    "recent_venus": (1.776, 2.136e-4, 2.533e-8, -1.332e-11, -3.097e-15),
+    "runaway_greenhouse": (1.0385, 1.2456e-4, 1.4612e-8, -7.6345e-12, -1.7511e-15),
+    "maximum_greenhouse": (0.3507, 5.9578e-5, 1.6707e-9, -3.0058e-12, -5.5064e-16),
+    "early_mars": (0.3207, 5.4471e-5, 1.5275e-9, -2.7109e-12, -4.9364e-16),
+}
+BEFORE_RANGE = (1500.0, 15000.0)
 # Kopparapu et al. 2013, Table 3: arXiv 1301.6674v1 (page 26) and v2 (page 27), which are the same.
 ARXIV_2013: Table = {
     "recent_venus": (1.7753, 1.4316e-4, 2.9875e-9, -7.5702e-12, -1.1635e-15),
@@ -38,11 +43,6 @@ ARXIV_2014: Table = {
     "maximum_greenhouse": (0.356, 6.171e-5, 1.698e-9, -3.198e-12, -5.575e-16),
     "early_mars": (0.32, 5.547e-5, 1.526e-9, -2.874e-12, -5.011e-16),
 }
-
-
-def app_coefficients() -> Table:
-    """The app's coefficients, found by their keys: the constant's name differs between branches."""
-    return next(dict(v) for v in vars(habitable_zone).values() if isinstance(v, dict) and set(v) == set(EDGES))
 
 
 def status(df: pd.DataFrame, table: Table, low: float, high: float) -> np.ndarray:
@@ -63,22 +63,21 @@ def status(df: pd.DataFrame, table: Table, low: float, high: float) -> np.ndarra
 
 
 def main() -> None:
-    artifact = resolve_active_artifact(BACKEND / "artifacts")
-    df = pd.read_parquet(artifact.file("planets.parquet"))
-    app, wide = app_coefficients(), (habitable_zone.TEFF_MIN, habitable_zone.TEFF_MAX)
+    df = pd.read_parquet(BACKEND / "artifacts" / CATALOG / "planets.parquet")
+    app, wide = BEFORE, BEFORE_RANGE
     now = status(df, app, *wide)
     differing = int((now != df["hz_status"].to_numpy()).sum())
     if differing:
         raise SystemExit(f"this script does not reproduce the stored hz_status: {differing} planets differ")
-    print(f"catalog {artifact.version}: {len(df)} planets; stored hz_status reproduced for all of them\n")
+    print(f"catalog {CATALOG}: {len(df)} planets; stored hz_status reproduced for all of them\n")
 
     teff = df["stellar_effective_temperature"]
     print(
         f"planets with a status today whose star is outside 2600-7200 K: "
         f"{int(((now != 'Insufficient data') & ~teff.between(2600, 7200)).sum())}"
     )
-    print(f"rows of the app equal to arXiv 2013 Table 3: {[e for e in EDGES if app[e] == ARXIV_2013[e]]}")
-    print(f"rows of the app equal to arXiv 2014 Table 1: {[e for e in EDGES if app[e] == ARXIV_2014[e]]}\n")
+    print(f"rows of the old values equal to arXiv 2013 Table 3: {[e for e in EDGES if app[e] == ARXIV_2013[e]]}")
+    print(f"rows of the old values equal to arXiv 2014 Table 1: {[e for e in EDGES if app[e] == ARXIV_2014[e]]}\n")
 
     fit = (2600.0, 7200.0)
     options = {
@@ -105,7 +104,7 @@ def main() -> None:
             print(f"- {name}: {a} -> {b}: {n}")
 
     print("\nedges for the Sun (5780 K, 1 solar luminosity), AU")
-    for name, table in (("app", app), ("arXiv 2013", ARXIV_2013), ("arXiv 2014", ARXIV_2014)):
+    for name, table in (("before", app), ("arXiv 2013", ARXIV_2013), ("arXiv 2014", ARXIV_2014)):
         print(f"- {name}: " + ", ".join(f"{e} {np.sqrt(1 / table[e][0]):.4f}" for e in EDGES))
 
 

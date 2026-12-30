@@ -137,8 +137,14 @@ class RankerFeatureExtractor:
         # Infrared brightness proxy
         infrared_brightness_proxy = 10.0 ** (-np.clip(kmag.fillna(14.0), 0.0, 25.0) / 5.0)
 
-        # Habitable zone continuous proximity
-        hz_mapping = {"Inside HZ": 1.0, "Near HZ": 0.65, "Outside HZ": 0.15, "Insufficient data": 0.30}
+        # Habitable zone proximity. Outside the range of the fit nothing is extrapolated: the value of a missing status.
+        hz_mapping = {
+            "Inside HZ": 1.0,
+            "Near HZ": 0.65,
+            "Outside HZ": 0.15,
+            "Outside model range": 0.30,
+            "Insufficient data": 0.30,
+        }
         hz_status = df.get("hz_status", pd.Series("Insufficient data", index=df.index)).astype(str)
         hz_proximity_score = hz_status.map(hz_mapping).fillna(0.30)
 

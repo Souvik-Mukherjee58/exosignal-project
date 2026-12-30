@@ -35,7 +35,7 @@ class TargetPriorityScorer:
 
         Combines:
         1. Published Earth Similarity Index (ESI) (Schulze-Makuch et al. 2011)
-        2. Habitable Zone classification (Kopparapu et al. 2013/2014)
+        2. Habitable Zone classification (Kopparapu et al. 2014)
         3. Terrestrial / super-Earth radius envelope (0.8 - 1.8 R_earth)
         """
         df = df.copy()
@@ -51,6 +51,7 @@ class TargetPriorityScorer:
             "Inside HZ": 1.0,
             "Near HZ": 0.65,
             "Outside HZ": 0.15,
+            "Outside model range": 0.30,  # the fit does not cover the star: exactly as a missing status
             "Insufficient data": 0.30,
         }
         if "hz_status" in df.columns:
