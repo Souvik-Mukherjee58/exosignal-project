@@ -4,6 +4,12 @@ from typing import Dict, List, Optional
 
 from pydantic import BaseModel, Field
 
+HZ_EXTRAPOLATED = (
+    "True when the star's temperature is outside the 2600-7200 K the habitable-zone model was fitted for: hz_status is then "
+    "the same at the star's temperature and at the nearest end of that range, or it is 'Outside model range'. Null when the "
+    "artifact does not record it"
+)
+
 
 class PlanetResponse(BaseModel):
     planet_name: str = Field(..., description="Name of the exoplanet")
@@ -34,8 +40,10 @@ class PlanetResponse(BaseModel):
     hz_status: Optional[str] = Field(
         None,
         description="Habitable zone status: Inside HZ, Near HZ, Outside HZ, Outside model range (the star's "
-        "temperature is outside the 2600-7200 K the model was fitted for) or Insufficient data",
+        "temperature is outside the 2600-7200 K the model was fitted for, and extrapolating changes the status) or "
+        "Insufficient data",
     )
+    hz_extrapolated: Optional[bool] = Field(None, description=HZ_EXTRAPOLATED)
     anomaly_score: Optional[float] = Field(
         None,
         ge=0.0,
@@ -105,6 +113,7 @@ class RecommendationResponse(BaseModel):
     distance: Optional[float] = None
     stellar_name: Optional[str] = None
     hz_status: Optional[str] = None
+    hz_extrapolated: Optional[bool] = Field(None, description=HZ_EXTRAPOLATED)
     anomaly_score: Optional[float] = None
     is_jwst_target: Optional[bool] = None
     mass_is_estimated: Optional[bool] = None

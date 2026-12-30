@@ -3,6 +3,7 @@
 from typing import TYPE_CHECKING, Any, Dict, Optional
 
 import duckdb
+import pandas as pd
 
 from app.habitable_zone import edges_au
 
@@ -29,6 +30,10 @@ SPOTLIGHT_LIMIT = 12
 
 def _num(value: Any) -> Optional[float]:
     return None if value is None else float(value)
+
+
+def _flag(value: Any) -> Optional[bool]:
+    return None if value is None or pd.isna(value) else bool(value)
 
 
 class CatalogDashboard:
@@ -144,5 +149,6 @@ class CatalogDashboard:
             "stellar_luminosity": luminosity,
             "semi_major_axis": _num(row.get("semi_major_axis")),
             "hz_status": row.get("hz_status"),
+            "hz_extrapolated": _flag(row.get("hz_extrapolated")),
             "edges_au": edges or None,
         }

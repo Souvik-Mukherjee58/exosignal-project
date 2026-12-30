@@ -4,6 +4,8 @@ from typing import List, Optional, Union
 
 from pydantic import BaseModel, Field
 
+from app.api.schemas import HZ_EXTRAPOLATED
+
 
 class MethodCount(BaseModel):
     method: str = Field(..., description="Discovery method as the NASA Exoplanet Archive names it")
@@ -65,8 +67,9 @@ class HabitableZoneResponse(BaseModel):
     stellar_luminosity: Optional[float] = Field(None, description="Solar luminosities")
     semi_major_axis: Optional[float] = Field(None, description="AU")
     hz_status: Optional[str] = None
+    hz_extrapolated: Optional[bool] = Field(None, description=HZ_EXTRAPOLATED)
     edges_au: Optional[HabitableZoneEdges] = Field(
         None,
         description="Kopparapu et al. (2014) edges for 1 Earth mass; null when the star is outside the fit "
-        "(2600-7200 K) or lacks data",
+        "(2600-7200 K), also when hz_status is extrapolated, or lacks data",
     )

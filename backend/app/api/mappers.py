@@ -100,6 +100,7 @@ def _row_to_planet_response(row: Mapping[str, Any]) -> PlanetResponse:
         equilibrium_temperature=_clean_val(row.get("equilibrium_temperature")),
         distance=_clean_val(row.get("distance")),
         hz_status=_clean_val(row.get("hz_status")),
+        hz_extrapolated=_flag_or_none(row.get("hz_extrapolated")),
         anomaly_score=_clean_val(row.get("anomaly_score")),
         discovery_method=_clean_val(row.get("discovery_method")),
         is_transiting=_clean_val(row.get("is_transiting")),

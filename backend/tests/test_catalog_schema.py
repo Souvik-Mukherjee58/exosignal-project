@@ -74,6 +74,7 @@ def test_the_schema_declares_the_measured_columns_and_types(committed: pa.Table)
     assert [f.name for f in CATALOG_SCHEMA if not f.nullable] == ["planet_name"]
     assert CATALOG_SCHEMA.field("mass_source").type == pa.string()
     assert CATALOG_SCHEMA.field("mass_is_estimated").type == pa.bool_()
+    assert CATALOG_SCHEMA.field("hz_extrapolated").type == pa.bool_()
 
 
 # ── 3. duplicate groups: equal loads, any difference refuses, a missing twin refuses ──────────────────────────
@@ -287,4 +288,5 @@ def test_the_engine_table_has_the_column_types_read_parquet_gives(isolated: None
     assert {k: v for k, v in described.items() if k in OPTIONAL_COLUMNS} == {
         "mass_source": "VARCHAR",
         "mass_is_estimated": "BOOLEAN",
+        "hz_extrapolated": "BOOLEAN",
     }

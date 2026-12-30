@@ -45,6 +45,7 @@ _LISTING_COLUMNS = (
     "earth_similarity",
     "mass_source",
     "mass_is_estimated",
+    "hz_extrapolated",
 )
 
 

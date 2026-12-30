@@ -1,7 +1,7 @@
 """The served catalog's one declared schema, checked once when the catalog loads (docs/adr/0011).
 
 The names, order and types below are those of the committed planets.parquet (v1_2026-10-29), read with pyarrow, plus
-two optional mass-provenance columns. Every listed column except those two is required: an artifact that lacks one,
+three optional columns (_OPTIONAL_FIELDS). Every listed column except those is required: an artifact that lacks one,
 holds one of another type, or holds a column not listed here is refused, and the app does not start. There is no
 fallback from one column to another, and no renaming: no artifact uses an older name (ADR 0011).
 
@@ -107,9 +107,14 @@ _REQUIRED_FIELDS: List[Tuple[str, pa.DataType]] = [
     ("heuristic_habitability_score", _D),
 ]
 
-# Optional by design: this build records no mass provenance, and the API reports "unknown" (null) without it. A
-# catalog without them gets them as typed all-null columns, so the served table always has the full set.
-_OPTIONAL_FIELDS: List[Tuple[str, pa.DataType]] = [("mass_source", _S), ("mass_is_estimated", _B)]
+# Optional by design: this build records no mass provenance, and v1_2026-10-29 was built before hz_extrapolated existed.
+# The API reports "unknown" (null) without them. A catalog without them gets them as typed all-null columns, so the
+# served table always has the full set.
+_OPTIONAL_FIELDS: List[Tuple[str, pa.DataType]] = [
+    ("mass_source", _S),
+    ("mass_is_estimated", _B),
+    ("hz_extrapolated", _B),
+]
 
 REQUIRED_COLUMNS: Tuple[str, ...] = tuple(name for name, _ in _REQUIRED_FIELDS)
 OPTIONAL_COLUMNS: Tuple[str, ...] = tuple(name for name, _ in _OPTIONAL_FIELDS)

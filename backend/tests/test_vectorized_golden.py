@@ -102,9 +102,16 @@ def old_compute_hz(row):
     teff = row.get("stellar_effective_temperature")
     sma = row.get("semi_major_axis")
 
-    if pd.notna(teff) and not 2600 <= float(teff) <= 7200:
-        return "Outside model range", np.nan, np.nan, np.nan
+    if pd.notna(teff) and not 2600 <= float(teff) <= 7200:  # outside: the status at both temperatures, no edges
+        at_star = old_position(float(teff), lum, sma)[0]
+        at_nearest = old_position(2600.0 if float(teff) < 2600 else 7200.0, lum, sma)[0]
+        return at_star if at_star == at_nearest else "Outside model range", np.nan, np.nan, np.nan
 
+    return old_position(teff, lum, sma)
+
+
+def old_position(teff, lum, sma):
+    """Status, conservative edges and flux from the polynomial at `teff`, whatever its range."""
     if pd.isna(lum) or pd.isna(teff) or pd.isna(sma):
         return "Insufficient data", np.nan, np.nan, np.nan
 
