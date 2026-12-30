@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Explorer from '../pages/Explorer';
 import { MANY_PLANETS, PLANETS } from './fixture_pages';
 import { pending, planetLinkNames, renderPage } from './pageTestKit';
+import { OUTSIDE_MODEL_RANGE_NOTE } from '../utils/hzStatus';
 
 // Characterization of the Explorer page: what a visitor sees, pinned before the page is split into components.
 // All data is SYNTHETIC (see fixture_pages.js). The API module is replaced; the hooks and favourites are real.
@@ -114,6 +115,15 @@ describe('Explorer: filters and sorting', () => {
     });
     // A new status is a new query, so the cards come back after a moment of loading.
     await waitFor(() => expect(names()).toEqual(['SYN-1 b']));
+  });
+
+  it('offers the status of stars outside the model range and explains it', async () => {
+    await openExplorer();
+    expect(screen.queryByText(OUTSIDE_MODEL_RANGE_NOTE)).toBeNull();
+    const filter = screen.getByRole('combobox', { name: 'Habitable zone status' });
+    fireEvent.change(filter, { target: { value: 'Outside model range' } });
+    expect(filter).toHaveValue('Outside model range');
+    expect(await screen.findByText(OUTSIDE_MODEL_RANGE_NOTE)).toBeInTheDocument();
   });
 
   it('filters by minimum priority; planets without a score drop out', async () => {

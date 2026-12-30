@@ -97,11 +97,21 @@ def old_calc_row_esi(row):
 
 
 def old_compute_hz(row):
-    """Original row-wise Habitable Zone calculation."""
+    """Row-wise Habitable Zone calculation; Kopparapu et al. (2014) values and range since 2026-12-30."""
     lum = row.get("stellar_luminosity")
     teff = row.get("stellar_effective_temperature")
     sma = row.get("semi_major_axis")
 
+    if pd.notna(teff) and not 2600 <= float(teff) <= 7200:  # outside: the status at both temperatures, no edges
+        at_star = old_position(float(teff), lum, sma)[0]
+        at_nearest = old_position(2600.0 if float(teff) < 2600 else 7200.0, lum, sma)[0]
+        return at_star if at_star == at_nearest else "Outside model range", np.nan, np.nan, np.nan
+
+    return old_position(teff, lum, sma)
+
+
+def old_position(teff, lum, sma):
+    """Status, conservative edges and flux from the polynomial at `teff`, whatever its range."""
     if pd.isna(lum) or pd.isna(teff) or pd.isna(sma):
         return "Insufficient data", np.nan, np.nan, np.nan
 
@@ -112,14 +122,14 @@ def old_compute_hz(row):
     except (ValueError, TypeError):
         return "Insufficient data", np.nan, np.nan, np.nan
 
-    if lum <= 0 or teff < 1500 or teff > 15000 or sma <= 0:
+    if lum <= 0 or sma <= 0:
         return "Insufficient data", np.nan, np.nan, np.nan
 
     t_star = teff - 5780.0
     s_rv = 1.776 + 2.136e-4 * t_star + 2.533e-8 * (t_star**2) - 1.332e-11 * (t_star**3) - 3.097e-15 * (t_star**4)
-    s_rg = 1.0385 + 1.2456e-4 * t_star + 1.4612e-8 * (t_star**2) - 7.6345e-12 * (t_star**3) - 1.7511e-15 * (t_star**4)
-    s_mg = 0.3507 + 5.9578e-5 * t_star + 1.6707e-9 * (t_star**2) - 3.0058e-12 * (t_star**3) - 5.5064e-16 * (t_star**4)
-    s_em = 0.3207 + 5.4471e-5 * t_star + 1.5275e-9 * (t_star**2) - 2.7109e-12 * (t_star**3) - 4.9364e-16 * (t_star**4)
+    s_rg = 1.107 + 1.332e-4 * t_star + 1.58e-8 * (t_star**2) - 8.308e-12 * (t_star**3) - 1.931e-15 * (t_star**4)
+    s_mg = 0.356 + 6.171e-5 * t_star + 1.698e-9 * (t_star**2) - 3.198e-12 * (t_star**3) - 5.575e-16 * (t_star**4)
+    s_em = 0.32 + 5.547e-5 * t_star + 1.526e-9 * (t_star**2) - 2.874e-12 * (t_star**3) - 5.011e-16 * (t_star**4)
 
     if s_rv <= 0 or s_rg <= 0 or s_mg <= 0 or s_em <= 0:
         return "Insufficient data", np.nan, np.nan, np.nan

@@ -2,7 +2,7 @@
 
 A static scan of backend/app/api and backend/app/services. It imports nothing from the app, so it runs on any tree.
 The catalog's column names come from the committed planets.parquet itself (measured, not copied from the code),
-plus the two optional mass-provenance columns. The sources in the scanner's own tests are SYNTHETIC TEST DATA.
+plus the optional columns. The sources in the scanner's own tests are SYNTHETIC TEST DATA.
 
 Flagged:
 - `_first_number` (first present of several columns) and `in table_cols` / `in self.columns` (presence checks);
@@ -31,6 +31,7 @@ VERSION = (COMMITTED / "active_version.txt").read_text(encoding="utf-8").strip()
 COLUMNS: Set[str] = set(pq.read_schema(COMMITTED / VERSION / "planets.parquet").names) | {
     "mass_source",
     "mass_is_estimated",
+    "hz_extrapolated",
 }
 ALLOWED_FUNCTIONS = {"rank_for_response"}
 RAW_INPUT_FILES = {BACKEND / "app" / "services" / "data_cleaning.py"}

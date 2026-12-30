@@ -3,7 +3,7 @@
 import numpy as np
 import pandas as pd
 
-from app.habitable_zone import TEFF_MAX, TEFF_MIN, effective_fluxes
+from app.habitable_zone import UNCLASSIFIED, classify, effective_fluxes, in_model_range
 from app.numeric import zero_where_missing
 
 
@@ -11,7 +11,7 @@ class FeatureEngineering:
     """
     Computes published, defensible astrophysical metrics:
     - Earth Similarity Index (ESI) via Schulze-Makuch et al. (2011)
-    - Circumstellar Habitable Zone boundaries via Kopparapu et al. (2013, 2014)
+    - Circumstellar Habitable Zone boundaries via Kopparapu et al. (2014)
     - Observational Accessibility using 2MASS infrared stellar magnitudes (J/K)
     - Data completeness score (counted exactly once)
 
@@ -102,7 +102,7 @@ class FeatureEngineering:
 
     def add_habitable_zone(self, df: pd.DataFrame) -> pd.DataFrame:
         """
-        Classify Habitable Zone status using Kopparapu et al. (2013, 2014).
+        Classify Habitable Zone status using Kopparapu et al. (2014), 1 Earth mass (app/habitable_zone.py).
 
         Insolation flux thresholds S_eff as a function of stellar Teff:
             S_eff = S_eff_sun + a*T* + b*T*^2 + c*T*^3 + d*T*^4
@@ -115,7 +115,12 @@ class FeatureEngineering:
         - "Inside HZ": within conservative boundaries (Runaway Greenhouse to Maximum Greenhouse)
         - "Near HZ": within optimistic boundaries (Recent Venus to Early Mars), outside conservative
         - "Outside HZ": outside optimistic boundaries
+        - "Outside model range": the star's Teff is outside the range of the fit, 2600-7200 K, and extrapolating changes
+          the status (app.habitable_zone.classify)
         - "Insufficient data": if sma, luminosity, or Teff is unavailable
+
+        hz_extrapolated is true for every star outside that range. Its edges and flux stay empty: only the status is
+        known not to depend on the extrapolation.
         """
         df = df.copy()
 
@@ -129,43 +134,18 @@ class FeatureEngineering:
             dtype=float
         )
 
-        valid = (
-            np.isfinite(lum)
-            & (lum > 0)
-            & np.isfinite(teff)
-            & (teff >= TEFF_MIN)
-            & (teff <= TEFF_MAX)
-            & np.isfinite(sma)
-            & (sma > 0)
-        )
+        valid = np.isfinite(lum) & (lum > 0) & in_model_range(teff) & np.isfinite(sma) & (sma > 0)
 
-        # One source for the polynomial (app/habitable_zone.py); 5780 K stands in for a star outside the valid range.
+        # One source for the polynomial (app/habitable_zone.py); 5780 K stands in where the fit does not apply.
         fluxes = effective_fluxes(np.where(valid, teff, 5780.0))
-        s_rv, s_rg = fluxes["recent_venus"], fluxes["runaway_greenhouse"]
-        s_mg, s_em = fluxes["maximum_greenhouse"], fluxes["early_mars"]
+        flux_ok = valid & np.logical_and.reduce([flux > 0 for flux in fluxes.values()])
 
-        flux_ok = (s_rv > 0) & (s_rg > 0) & (s_mg > 0) & (s_em > 0) & valid
-
+        df["hz_status"], df["hz_extrapolated"] = classify(teff, lum, sma)
         with np.errstate(all="ignore"):
-            r_in_opt = np.where(flux_ok, np.sqrt(lum / s_rv), np.nan)
-            r_in_cons = np.where(flux_ok, np.sqrt(lum / s_rg), np.nan)
-            r_out_cons = np.where(flux_ok, np.sqrt(lum / s_mg), np.nan)
-            r_out_opt = np.where(flux_ok, np.sqrt(lum / s_em), np.nan)
-            insolation_flux = np.where(valid, lum / (sma**2), np.nan)
-
-        inside_hz = flux_ok & (sma >= r_in_cons) & (sma <= r_out_cons)
-        near_hz = flux_ok & ~inside_hz & (sma >= r_in_opt) & (sma <= r_out_opt)
-        outside_hz = flux_ok & ~inside_hz & ~near_hz
-
-        hz_status = np.select(
-            [inside_hz, near_hz, outside_hz], ["Inside HZ", "Near HZ", "Outside HZ"], default="Insufficient data"
-        )
-
-        df["hz_status"] = hz_status
-        df["hz_inner_edge"] = np.where(flux_ok, r_in_cons, np.nan)
-        df["hz_outer_edge"] = np.where(flux_ok, r_out_cons, np.nan)
-        df["insolation_flux"] = np.where(flux_ok, insolation_flux, np.nan)
-        df["hz_data_available"] = df["hz_status"] != "Insufficient data"
+            df["hz_inner_edge"] = np.where(flux_ok, np.sqrt(lum / fluxes["runaway_greenhouse"]), np.nan)
+            df["hz_outer_edge"] = np.where(flux_ok, np.sqrt(lum / fluxes["maximum_greenhouse"]), np.nan)
+            df["insolation_flux"] = np.where(flux_ok, lum / (sma**2), np.nan)
+        df["hz_data_available"] = ~df["hz_status"].isin(UNCLASSIFIED)
 
         return df
 

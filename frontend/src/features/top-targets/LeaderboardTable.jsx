@@ -101,7 +101,7 @@ const LeaderboardTable = ({
                 {formatDistance(planet.distance)}
               </td>
               <td className="py-3.5 px-4">
-                <HzBadge status={planet.hz_status} />
+                <HzBadge status={planet.hz_status} extrapolated={planet.hz_extrapolated} />
               </td>
               <td className="py-3.5 px-4 text-center">
                 <button

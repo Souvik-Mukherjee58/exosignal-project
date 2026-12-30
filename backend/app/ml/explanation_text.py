@@ -163,7 +163,13 @@ PLAIN_ENGLISH_TEMPLATES = {
         "Bright infrared host magnitude provides strong photon throughput for NIRSpec/MIRI"
     ),
     "distance_attenuation": lambda val: "Close proximity to Earth enhances photon collection efficiency",
-    "hz_proximity_score": lambda val: "Orbit lies within or near the circumstellar habitable zone",
+    "hz_proximity_score": lambda val: (
+        "Orbit lies within or near the circumstellar habitable zone"
+        if float(val.split()[0]) >= 0.65  # app.habitable_zone.STATUS_SCORES: Inside HZ 1.0, Near HZ 0.65
+        else "Habitable-zone position is not known; the model uses its value for missing data"
+        if float(val.split()[0]) > 0.15
+        else "Orbit lies outside the circumstellar habitable zone, or the habitable-zone model cannot place it"
+    ),
     "earth_similarity": lambda val: (
         f"High Earth Similarity Index ({val}) marks a prime terrestrial atmospheric analog"
         if val and val != "N/A"

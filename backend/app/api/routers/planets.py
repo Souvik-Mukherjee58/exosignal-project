@@ -7,6 +7,7 @@ from fastapi import APIRouter, HTTPException, Query, status
 
 from app.api.mappers import (
     _clean_val,
+    _flag_or_none,
     _float_or_none,
     _mass_is_estimated,
     _observed,
@@ -32,7 +33,9 @@ def get_planets(
     max_priority: float = Query(100.0, ge=0.0, le=100.0, description="Maximum priority score filter"),
     q: Optional[str] = Query(None, max_length=100, description="Planet name substring (literal, no wildcards)"),
     hz_status: Optional[str] = Query(
-        None, description="Filter by habitable zone status (Inside HZ, Near HZ, Outside HZ)"
+        None,
+        description="Filter by habitable zone status "
+        "(Inside HZ, Near HZ, Outside HZ, Outside model range, Insufficient data)",
     ),
     sort_by: str = Query(
         "priority",
@@ -184,6 +187,7 @@ def get_recommendations(
                 distance=_clean_val(p.get("distance")),
                 stellar_name=_clean_val(p.get("stellar_name")),
                 hz_status=_clean_val(p.get("hz_status")),
+                hz_extrapolated=_flag_or_none(p.get("hz_extrapolated")),
                 anomaly_score=_clean_val(p.get("anomaly_score")),
                 is_jwst_target=bool(_observed(p)),
                 mass_is_estimated=_mass_is_estimated(p),

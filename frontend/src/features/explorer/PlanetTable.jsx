@@ -51,7 +51,7 @@ const PlanetTable = ({ paginatedPlanets, setInspectingPlanet }) => (
                 {formatTemperature(planet.equilibrium_temperature)}
               </td>
               <td className="py-3 px-4">
-                <HzBadge status={planet.hz_status} />
+                <HzBadge status={planet.hz_status} extrapolated={planet.hz_extrapolated} />
               </td>
               <td className="py-3 px-4 text-amber-400 font-semibold">
                 {formatAnomaly(planet.anomaly_score)}

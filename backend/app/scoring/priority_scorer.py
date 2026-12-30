@@ -5,6 +5,7 @@ from typing import Dict
 import numpy as np
 import pandas as pd
 
+from app.habitable_zone import MISSING_SCORE, STATUS_SCORES
 from app.numeric import zero_where_missing
 
 
@@ -35,7 +36,7 @@ class TargetPriorityScorer:
 
         Combines:
         1. Published Earth Similarity Index (ESI) (Schulze-Makuch et al. 2011)
-        2. Habitable Zone classification (Kopparapu et al. 2013/2014)
+        2. Habitable Zone classification (Kopparapu et al. 2014)
         3. Terrestrial / super-Earth radius envelope (0.8 - 1.8 R_earth)
         """
         df = df.copy()
@@ -47,16 +48,10 @@ class TargetPriorityScorer:
             esi = pd.Series(np.nan, index=df.index)
 
         # 2. Kopparapu Habitable Zone score
-        hz_mapping = {
-            "Inside HZ": 1.0,
-            "Near HZ": 0.65,
-            "Outside HZ": 0.15,
-            "Insufficient data": 0.30,
-        }
         if "hz_status" in df.columns:
-            hz_score = df["hz_status"].map(hz_mapping).fillna(0.30)
+            hz_score = df["hz_status"].map(STATUS_SCORES).fillna(MISSING_SCORE)
         else:
-            hz_score = pd.Series(0.30, index=df.index)
+            hz_score = pd.Series(MISSING_SCORE, index=df.index)
 
         # 3. Radius appropriateness for rocky / terrestrial atmospheres
         if "planet_radius" in df.columns:

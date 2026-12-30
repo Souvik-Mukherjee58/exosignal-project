@@ -13,7 +13,7 @@ describe('calculateHzPieData', () => {
 
     const slices = calculateHzPieData(hzDistribution, totalPlanets);
 
-    expect(slices).toHaveLength(4);
+    expect(slices).toHaveLength(5);
     const names = slices.map((s) => s.name);
     expect(names).toContain('Inside HZ');
     expect(names).toContain('Near HZ');
@@ -28,6 +28,24 @@ describe('calculateHzPieData', () => {
     const percentageSum = slices.reduce((acc, s) => acc + s.percentage, 0);
     expect(percentageSum).toBeGreaterThanOrEqual(99.9);
     expect(percentageSum).toBeLessThanOrEqual(100.1);
+  });
+
+  it('counts stars outside the range of the model in their own slice', () => {
+    const slices = calculateHzPieData(
+      {
+        'Outside HZ': 5293,
+        'Insufficient data': 801,
+        'Inside HZ': 183,
+        'Near HZ': 94,
+        'Outside model range': 80,
+      },
+      6451
+    );
+    const slice = slices.find((s) => s.name === 'Outside model range');
+    expect(slice.value).toBe(80);
+    expect(slice.percentage).toBe(1.2);
+    expect(slices.reduce((sum, s) => sum + s.value, 0)).toBe(6451);
+    expect(new Set(slices.map((s) => s.color)).size).toBe(5);
   });
 
   it('handles missing or zero total gracefully', () => {

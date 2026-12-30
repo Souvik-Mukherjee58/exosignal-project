@@ -129,7 +129,9 @@ filters = st.builds(
         {
             "q": st.none() | names,
             "hz_status": st.none()
-            | st.sampled_from(["", "Inside HZ", " near hz ", "OUTSIDE HZ", "Insufficient data", "no such"]),
+            | st.sampled_from(
+                ["", "Inside HZ", " near hz ", "OUTSIDE HZ", "outside model range", "Insufficient data", "no such"]
+            ),
             "sort_by": st.sampled_from(["priority", "heuristic", "ml"]),
         }
     ),

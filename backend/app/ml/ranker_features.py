@@ -8,6 +8,7 @@ import numpy as np
 import pandas as pd
 from sklearn.preprocessing import StandardScaler
 
+from app.habitable_zone import MISSING_SCORE, STATUS_SCORES
 from app.ml.transmission_metrics import estimate_planet_mass
 
 # Core physical and derived interaction features used by the ranker
@@ -137,10 +138,9 @@ class RankerFeatureExtractor:
         # Infrared brightness proxy
         infrared_brightness_proxy = 10.0 ** (-np.clip(kmag.fillna(14.0), 0.0, 25.0) / 5.0)
 
-        # Habitable zone continuous proximity
-        hz_mapping = {"Inside HZ": 1.0, "Near HZ": 0.65, "Outside HZ": 0.15, "Insufficient data": 0.30}
+        # Habitable zone proximity: the same score per status as in the target score
         hz_status = df.get("hz_status", pd.Series("Insufficient data", index=df.index)).astype(str)
-        hz_proximity_score = hz_status.map(hz_mapping).fillna(0.30)
+        hz_proximity_score = hz_status.map(STATUS_SCORES).fillna(MISSING_SCORE)
 
         features_df = pd.DataFrame(
             {

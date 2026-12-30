@@ -17,7 +17,12 @@ const ResultRow = ({ planet, isSelected, onSelect, onShap, onDossier }) => (
         <span className="font-orbitron normal-case font-bold text-sm text-white">
           {planet.planet_name}
         </span>
-        <HzBadge status={planet.hz_status} fallback="Unknown" className="font-mono" />
+        <HzBadge
+          status={planet.hz_status}
+          extrapolated={planet.hz_extrapolated}
+          fallback="Unknown"
+          className="font-mono"
+        />
       </div>
       <div className="text-xs font-mono text-exosignal-text-muted flex flex-wrap items-center gap-x-3">
         {(planet.priority_rank ?? planet.ml_rank) && (

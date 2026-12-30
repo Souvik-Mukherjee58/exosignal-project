@@ -9,6 +9,7 @@ Format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), adh
 
 ### Added
 
+- **API (additive):** `hz_extrapolated` says that the star's temperature is outside the 2600-7200 K the habitable-zone model was fitted for (null when the artifact does not record it). `hz_status` can be `Outside model range`: extrapolating to such a star changes the status. The interface marks and explains both.
 - A two-machine check: two backends, Redis and nginx in local containers (`scripts/verify_two_machines.py`, `docs/design/two-machines.md`), and an optional `X-Machine-ID` header (`MACHINE_ID`).
 - `RATE_LIMIT_STORE=redis` (with `REDIS_URL`): one rate limit for several machines, falling back to each machine's own limit while Redis does not answer. Off by default. See `docs/adr/0016-redis-rate-limit.md`.
 - End-to-end tests: the built frontend in a browser against the real backend (`npm run test:e2e`, `docs/design/frontend-e2e.md`).
@@ -29,6 +30,8 @@ Format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), adh
 
 ### Fixed
 
+- Habitable zone: all four edges now come from one source, Kopparapu et al. (2014), Table 1, 1 Earth mass, and a status outside 2600-7200 K is given only if it does not depend on the extrapolation. The served artifact is not rebuilt yet. See `docs/adr/0019-kopparapu-2014-habitable-zone.md`.
+- Explanations no longer say "within or near the circumstellar habitable zone" for planets whose position is unknown (169 ranked planets).
 - A catalog that is still a Git LFS pointer now stops the app, a promotion and a test run with "run 'git lfs pull'" instead of a DuckDB parse error. The habitable-zone coefficients have one source, with no value changed. See `docs/design/sde2-polish.md`.
 - **Rate limit: a client got the limit once per worker.** `RATE_LIMIT_STORE` now defaults to `sqlite`: the workers of one machine count in one file (`docs/adr/0015-shared-rate-limit-store.md`). `RATE_LIMIT_STORE=memory` restores the old behaviour. A corrupt, deleted or replaced file is recreated while the app runs. `/metrics` names the answering worker (`subsystems.rate_limit.worker_pid`).
 - **Model registry: concurrent promotions corrupted `registry.json`** (CI run `46118088343`: `JSONDecodeError: Extra data`). Writers shared the fixed temporary files `registry.tmp` and `active_version.txt.tmp`, and each worked on a stale copy of the registry, so promotions could also lose history entries or leave the pointer and the registry disagreeing. Now every write uses a private temporary file with fsync and an atomic replace that keeps the file's permissions; mutations hold a cross-process lock (`filelock`) and reload the registry; `active_version.txt` is the single source of truth for the active version and a promotion's commit point; an interrupted promotion is completed or aborted by recovery from the pointer actually on disk. See `docs/adr/0008-registry-transactions.md`.

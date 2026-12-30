@@ -74,7 +74,7 @@ const FrameworkSection = ({ weightsData }) => (
             {`Heuristic Composite Score (0–100; not used for the ranking)
 ├── Planetary Relevance (${weightsData?.percentages?.planetary_relevance ?? '—'}%)
 │   ├── Earth Similarity Index (ESI) (Schulze-Makuch et al. 2011)
-│   ├── Circumstellar Habitable Zone Position (Kopparapu et al. 2013/2014)
+│   ├── Circumstellar Habitable Zone Position (Kopparapu et al. 2014)
 │   └── Planetary Radius Envelope (Terrestrial / Super-Earth regime)
 ├── Observational Accessibility (${weightsData?.percentages?.observational_accessibility ?? '—'}%)
 │   ├── Distance

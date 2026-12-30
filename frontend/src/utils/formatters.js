@@ -105,6 +105,7 @@ export function getHZColor(status) {
     'Inside HZ': 'bg-emerald-500',
     'Near HZ': 'bg-yellow-500',
     'Outside HZ': 'bg-gray-400',
+    'Outside model range': 'bg-violet-400',
     'Insufficient data': 'bg-gray-400',
   };
   return colors[status] || colors['Insufficient data'];

@@ -76,6 +76,7 @@ describe('formatters', () => {
       expect(getHZColor('Near HZ')).toBe('bg-yellow-500');
       expect(getHZColor('Outside HZ')).toBe('bg-gray-400');
       expect(getHZColor('Insufficient data')).toBe('bg-gray-400');
+      expect(getHZColor('Outside model range')).toBe('bg-violet-400');
       expect(getHZColor('Unknown')).toBe('bg-gray-400');
     });
 

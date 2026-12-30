@@ -16,6 +16,9 @@ export default defineConfig({
   testDir: './e2e',
   testMatch: '*.e2e.js',
   fullyParallel: true,
+  // Playwright's default is half the logical cores: 8 on a 16-thread computer, where the dashboard test then ran into the
+  // 5 s limit of an assertion (docs/design/frontend-e2e.md).
+  workers: 2,
   forbidOnly: Boolean(process.env.CI),
   retries: 0, // a flaky test is a bug to fix, not to retry
   reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',

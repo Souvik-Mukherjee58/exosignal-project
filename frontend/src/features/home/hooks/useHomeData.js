@@ -97,6 +97,7 @@ export const useHomeData = () => {
         radius: formatRadius(planet.planet_radius),
         period: formatPeriodDays(planet.orbital_period),
         hz: planet.hz_status || 'Insufficient data',
+        hzExtrapolated: planet.hz_extrapolated,
         mlScore: formatPriority(
           planet.oof_priority_score ?? planet.ml_priority_score ?? planet.priority_score
         ),
@@ -118,6 +119,7 @@ export const useHomeData = () => {
         radius: formatRadius(planet.planet_radius),
         period: formatPeriodDays(planet.orbital_period),
         hz: planet.hz_status || 'Insufficient data',
+        hzExtrapolated: planet.hz_extrapolated,
         mlScore: formatPriority(planet.ml_priority_score ?? planet.priority_score),
         featureNote: `${
           planet.kempton_size_class || 'Spectroscopic'

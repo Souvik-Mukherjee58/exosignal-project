@@ -442,7 +442,19 @@
                 "type": "null"
               }
             ],
-            "description": "Kopparapu et al. (2013) edges; null when the star is outside the fit or lacks data"
+            "description": "Kopparapu et al. (2014) edges for 1 Earth mass; null when the star is outside the fit (2600-7200 K), also when hz_status is extrapolated, or lacks data"
+          },
+          "hz_extrapolated": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "True when the star's temperature is outside the 2600-7200 K the habitable-zone model was fitted for: hz_status is then the same at the star's temperature and at the nearest end of that range, or it is 'Outside model range'. Null when the artifact does not record it",
+            "title": "Hz Extrapolated"
           },
           "hz_status": {
             "anyOf": [
@@ -760,6 +772,18 @@
             "description": "Heuristic habitability score (0-100)",
             "title": "Heuristic Habitability Score"
           },
+          "hz_extrapolated": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "True when the star's temperature is outside the 2600-7200 K the habitable-zone model was fitted for: hz_status is then the same at the star's temperature and at the nearest end of that range, or it is 'Outside model range'. Null when the artifact does not record it",
+            "title": "Hz Extrapolated"
+          },
           "hz_status": {
             "anyOf": [
               {
@@ -769,7 +793,7 @@
                 "type": "null"
               }
             ],
-            "description": "Habitable zone status",
+            "description": "Habitable zone status: Inside HZ, Near HZ, Outside HZ, Outside model range (the star's temperature is outside the 2600-7200 K the model was fitted for, and extrapolating changes the status) or Insufficient data",
             "title": "Hz Status"
           },
           "is_jwst_target": {
@@ -1369,6 +1393,18 @@
             "description": "Heuristic habitability score (0-100)",
             "title": "Heuristic Habitability Score"
           },
+          "hz_extrapolated": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "True when the star's temperature is outside the 2600-7200 K the habitable-zone model was fitted for: hz_status is then the same at the star's temperature and at the nearest end of that range, or it is 'Outside model range'. Null when the artifact does not record it",
+            "title": "Hz Extrapolated"
+          },
           "hz_status": {
             "anyOf": [
               {
@@ -1378,7 +1414,7 @@
                 "type": "null"
               }
             ],
-            "description": "Habitable zone status",
+            "description": "Habitable zone status: Inside HZ, Near HZ, Outside HZ, Outside model range (the star's temperature is outside the 2600-7200 K the model was fitted for, and extrapolating changes the status) or Insufficient data",
             "title": "Hz Status"
           },
           "is_jwst_target": {
@@ -1708,6 +1744,18 @@
               }
             ],
             "title": "Equilibrium Temperature"
+          },
+          "hz_extrapolated": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "True when the star's temperature is outside the 2600-7200 K the habitable-zone model was fitted for: hz_status is then the same at the star's temperature and at the nearest end of that range, or it is 'Outside model range'. Null when the artifact does not record it",
+            "title": "Hz Extrapolated"
           },
           "hz_status": {
             "anyOf": [
@@ -2594,7 +2642,7 @@
             }
           },
           {
-            "description": "Filter by habitable zone status (Inside HZ, Near HZ, Outside HZ)",
+            "description": "Filter by habitable zone status (Inside HZ, Near HZ, Outside HZ, Outside model range, Insufficient data)",
             "in": "query",
             "name": "hz_status",
             "required": false,
@@ -2607,7 +2655,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Filter by habitable zone status (Inside HZ, Near HZ, Outside HZ)",
+              "description": "Filter by habitable zone status (Inside HZ, Near HZ, Outside HZ, Outside model range, Insufficient data)",
               "title": "Hz Status"
             }
           },

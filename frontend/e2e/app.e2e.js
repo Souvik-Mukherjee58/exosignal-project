@@ -79,12 +79,43 @@ test('the dashboard draws every panel from the served catalog', async ({ page, r
   await expect(page.getByRole('status')).toHaveCount(0); // nothing is still loading
   await expect(page.getByRole('alert')).toHaveCount(0);
 
-  const zone = await api(request, '/dashboard/habitable-zone/TRAPPIST-1%20e');
+  // Not TRAPPIST-1: its star (2566 K) is outside the range of the habitable-zone model, so it has no zone to draw.
+  const zone = await api(request, '/dashboard/habitable-zone/TOI-700%20d');
   const calculator = page.getByRole('region', { name: 'Goldilocks Zone Calculator' });
-  await calculator.getByLabel('Planet name').fill('TRAPPIST-1 e');
+  await calculator.getByLabel('Planet name').fill('TOI-700 d');
   await calculator.getByRole('button', { name: 'Calculate' }).click();
   await expect(calculator.getByText(zone.hz_status, { exact: true })).toBeVisible();
   await expect(calculator.getByRole('img', { name: /^Habitable zone/ })).toBeVisible();
+});
+
+test('a star outside the range of the habitable-zone model is explained', async ({
+  page,
+  request,
+}) => {
+  const note = /temperature is outside the 2600–7200 K the habitable-zone model was fitted for/;
+  const status = 'Outside model range';
+  const outside = await api(
+    request,
+    `/planets?limit=500&hz_status=${encodeURIComponent(status)}&min_priority=0&max_priority=100`
+  );
+  await openCatalogTable(page);
+  await page.getByLabel('Habitable zone status').selectOption(status);
+  await expect(page.getByText(`${outside.length} MATCHING TARGETS`)).toBeVisible();
+  await expect(page.getByText(note)).toBeVisible();
+
+  const zone = await api(request, '/dashboard/habitable-zone/TRAPPIST-1%20e');
+  expect(zone.stellar_effective_temperature).toBeLessThan(2600);
+  expect(zone.edges_au).toBeNull();
+  await page.goto('/dashboard');
+  const calculator = page.getByRole('region', { name: 'Goldilocks Zone Calculator' });
+  await calculator.getByLabel('Planet name').fill('TRAPPIST-1 e');
+  await calculator.getByRole('button', { name: 'Calculate' }).click();
+  await expect(calculator.getByText(note)).toBeVisible();
+  await expect(calculator.getByText(zone.hz_status, { exact: true })).toBeVisible();
+  // Null in a catalog built before the flag existed: then there is no mark.
+  const marks = zone.hz_extrapolated === true && zone.hz_status !== status ? 1 : 0;
+  await expect(calculator.getByText('extrapolated', { exact: true })).toHaveCount(marks);
+  await expect(calculator.getByRole('img', { name: /^Habitable zone/ })).toHaveCount(0);
 });
 
 test.describe('when the API is down', () => {
