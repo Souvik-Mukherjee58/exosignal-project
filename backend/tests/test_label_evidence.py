@@ -14,7 +14,7 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from app.config import settings
+from app.label_source import label_source
 from app.ml import ground_truth
 
 SCRIPTS_DIR = Path(__file__).resolve().parent.parent.parent / "scripts"
@@ -424,7 +424,7 @@ def test_training_labels_need_the_review_log(tmp_path, monkeypatch, log, expecte
     path.write_text(CSV_HEAD + CSV_ROW, encoding="utf-8")
     if log is not None:
         review.write_text(log, encoding="utf-8")
-    monkeypatch.setattr(settings, "JWST_TARGETS_PATH", path)
+    monkeypatch.setattr(label_source, "JWST_TARGETS_PATH", path)
     monkeypatch.setattr(ground_truth, "REVIEW_LOG", review)
     assert ground_truth.get_verified_jwst_targets() == expected
     labelled = ground_truth.generate_ground_truth_labels(pd.DataFrame({"planet_name": ["SYN-1 b", "SYN-2 b"]}))
@@ -443,7 +443,7 @@ def test_without_the_rules_nothing_is_approved(tmp_path, monkeypatch):
     path, review = tmp_path / "live.csv", tmp_path / "REVIEW.md"
     path.write_text(CSV_HEAD + CSV_ROW, encoding="utf-8")
     review.write_text(OK_ROW, encoding="utf-8")
-    monkeypatch.setattr(settings, "JWST_TARGETS_PATH", path)
+    monkeypatch.setattr(label_source, "JWST_TARGETS_PATH", path)
     monkeypatch.setattr(ground_truth, "REVIEW_LOG", review)
     monkeypatch.setattr(ground_truth, "REVIEW_RULES", tmp_path / "missing.py")
     assert ground_truth.get_verified_jwst_targets() == set()

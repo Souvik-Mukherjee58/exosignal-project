@@ -34,11 +34,10 @@ os.environ.setdefault("CORS_ORIGINS", '["https://example.org", "https://example.
 _rate_limit_dir = tempfile.mkdtemp(prefix="exosignal-tests-")
 os.environ.setdefault("RATE_LIMIT_STORE_PATH", str(Path(_rate_limit_dir) / "ratelimit.sqlite3"))
 
-from app.config import settings  # noqa: E402
 from app.ml import ground_truth  # noqa: E402
 
 if _fixture_ref.exists():
-    settings.JWST_TARGETS_PATH = _fixture_ref
+    ground_truth.label_source.JWST_TARGETS_PATH = _fixture_ref
     ground_truth.CONFIRMED_JWST_ATMOSPHERIC_TARGETS = ground_truth.get_verified_jwst_targets()
 
 
