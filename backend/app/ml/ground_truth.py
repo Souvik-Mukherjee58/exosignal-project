@@ -14,7 +14,7 @@ from typing import Any, Optional, Set
 import numpy as np
 import pandas as pd
 
-from app.config import settings
+from app.label_source import label_source
 from app.ml.transmission_metrics import (
     calculate_esm_vectorized,
     calculate_tsm_vectorized,
@@ -59,11 +59,11 @@ def approved_in_review_log(df: pd.DataFrame) -> pd.Series:
 
 
 def load_jwst_transmission_targets(reference_path: Optional[str | Path] = None) -> pd.DataFrame:
-    """Load JWST transmission targets reference catalog using application settings."""
+    """Load JWST transmission targets reference catalog from the file that app.label_source names."""
     if reference_path:
         csv_path = Path(reference_path)
     else:
-        csv_path = settings.get_jwst_targets_path()
+        csv_path = label_source.get_jwst_targets_path()
 
     if csv_path.exists():
         return pd.read_csv(csv_path)
@@ -145,7 +145,7 @@ def get_verified_jwst_targets(reference_path: Optional[str | Path] = None) -> Se
     is_verified = df["verified"].apply(_parse_bool)
     is_transmission = df["observation_type"].astype(str).str.strip().str.lower() == "transmission"
     verified_mask = is_verified & is_transmission
-    source = Path(reference_path) if reference_path else settings.get_jwst_targets_path()
+    source = Path(reference_path) if reference_path else label_source.get_jwst_targets_path()
     source = source.resolve()
     exempt = source.is_relative_to(TEST_FIXTURES) or (bool(reference_path) and source != LIVE_REFERENCE.resolve())
     if not exempt and verified_mask.any():

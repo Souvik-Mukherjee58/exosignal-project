@@ -63,8 +63,7 @@ class Settings(BaseSettings):
     PROCESSED_DATA_DIR: Path = Path("data/processed")
     REFERENCE_DATA_DIR: Path = Path("data/reference")
 
-    # Specific file paths
-    JWST_TARGETS_PATH: Path = Path("data/reference/jwst_transmission_targets.csv")
+    # Specific file paths (the JWST label file is set in app.label_source)
     PROCESSED_DATA_FILE: Path = Path("data/processed/processed_exoplanets.csv")
 
     # Artifacts paths (the version is chosen by the registry pointer; ARTIFACT_VERSION is refused, see REMOVED_SETTINGS)
@@ -149,10 +148,6 @@ class Settings(BaseSettings):
             return root_p
         # Default to base_p or p
         return p if p.is_absolute() else base_p
-
-    def get_jwst_targets_path(self) -> Path:
-        """Return resolved path to the JWST transmission targets catalog."""
-        return self.resolve_path(self.JWST_TARGETS_PATH)
 
     def get_artifacts_dir(self) -> Path:
         """The artifacts directory: ARTIFACTS_DIR if absolute, else relative to backend/ (never to the working directory)."""
