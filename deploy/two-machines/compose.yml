@@ -8,6 +8,8 @@ x-backend: &backend
   networks:
     default:
       aliases: [backends] # the name that nginx.conf asks for
+  # No DNS server outside Docker: it would be asked for "redis" while Redis is stopped, and can take seconds to answer.
+  dns: 127.0.0.1
   depends_on:
     redis:
       condition: service_healthy

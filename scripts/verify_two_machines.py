@@ -41,6 +41,7 @@ MACHINES = {"machine-1": "backend-1", "machine-2": "backend-2"}
 KILLED = "machine-2"
 WORKERS = 2 * len(MACHINES)
 LIMIT = 30
+WINDOW = 60  # seconds over which a backend counts
 CONNECTIONS, PER_CONNECTION = 8, 15  # 120 requests: 60 for each machine, twice the limit
 SETTLED = 20  # answers in a row without a try at the killed backend; nginx takes turns, so 2 would do
 _numbers = itertools.count(1)
@@ -110,8 +111,12 @@ class Stack:
             with contextlib.closing(self._connection()) as connection:
                 return [self.get(connection, "/", client) for _ in range(requests)]
 
+        started = time.monotonic()
         with ThreadPoolExecutor(CONNECTIONS) as pool:
-            return [answer for answers in pool.map(one, range(CONNECTIONS)) for answer in answers]
+            burst = [answer for answers in pool.map(one, range(CONNECTIONS)) for answer in answers]
+        took = round(time.monotonic() - started, 1)
+        check(took < WINDOW, "a burst fits in the window, or its first requests no longer count", f"{took} s")
+        return burst
 
     def during(self, action: Callable[[], Any]) -> List[List[Answer]]:
         """The answers from 0.1 s before `action` until 0.5 s after it, one list per client.

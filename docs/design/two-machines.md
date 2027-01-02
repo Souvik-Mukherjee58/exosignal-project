@@ -80,6 +80,11 @@ fail.
 Four kills each, without the wait: 32 answers were a 504 without the `error_page` line, none with it. The checks and their limits are
 the same as before.
 
+**Redis down: 61 instead of 60.** Seen once in a local run on 2027-01-02. The name of the stopped Redis was looked up outside Docker,
+3.7 s each time, and a burst took up to 58 s. The limit counts over the last 60 s, so the first requests of a slower burst no longer
+count. `dns: 127.0.0.1` for the backends keeps the lookup inside Docker (0.02 s), and a burst that outlasts the window now fails with
+that reason.
+
 ## Failure modes
 
 | Failure                                                | Effect                                                                                               |
