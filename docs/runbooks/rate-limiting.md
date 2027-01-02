@@ -95,8 +95,11 @@ python scripts/verify_two_machines.py --repeats 1 --stacks 1
 ```
 
 The script starts two backends, Redis and nginx, kills Redis and one backend while requests run, prints what one client got, and removes
-the containers. It ends with "All checks held", or with `FAILED:` and what it saw. If it was interrupted, remove what is left:
-`docker compose ls` shows projects named `exosignal-2m-...`; run `docker compose -p <project> down -v` for each.
+the containers. It ends with "All checks held", or with `FAILED:` and what it saw; above that it prints the status, headers and body of
+each answer it rejected, and the last errors of nginx. An answer without `X-Machine-ID` came from nginx, not from a backend.
+
+If it was interrupted, remove what is left: `docker compose ls` shows projects named `exosignal-2m-...`; run
+`docker compose -p <project> down -v` for each.
 
 **Which machine answered?** Set `MACHINE_ID` to a different name on each machine and read the header `X-Machine-ID`. `/metrics` shows one
 worker of one machine per request, so read it several times.

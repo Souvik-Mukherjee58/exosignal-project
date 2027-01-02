@@ -5,6 +5,9 @@
 x-backend: &backend
   build: ../../backend
   image: exosignal-backend:two-machines
+  networks:
+    default:
+      aliases: [backends] # the name that nginx.conf asks for
   depends_on:
     redis:
       condition: service_healthy

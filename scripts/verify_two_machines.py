@@ -13,7 +13,9 @@ With RATE_LIMIT_STORE=redis, each repeat:
    fallback in its metrics and its log;
 3. recovery: Redis is started again and one client gets exactly the limit;
 4. one backend is killed while requests run. No 5xx, at most one answer per connection is cut short, no client gets more than the limit, and the other backend keeps the
-   limit alone; the backend is then started again.
+   limit alone, counted once nginx has stopped trying the killed one; the backend is then started again.
+
+A failed check prints every answer it rejects (status, headers, body) and the last errors nginx logged.
 
 SYNTHETIC: client addresses are from the benchmarking range 198.18.0.0/15 (RFC 2544), a new one per check.
 """
@@ -30,7 +32,6 @@ import subprocess
 import threading
 import time
 import uuid
-from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterator, List, NamedTuple, Set, Tuple
@@ -41,6 +42,7 @@ KILLED = "machine-2"
 WORKERS = 2 * len(MACHINES)
 LIMIT = 30
 CONNECTIONS, PER_CONNECTION = 8, 15  # 120 requests: 60 for each machine, twice the limit
+SETTLED = 20  # answers in a row without a try at the killed backend; nginx takes turns, so 2 would do
 _numbers = itertools.count(1)
 
 
@@ -49,6 +51,7 @@ class Answer(NamedTuple):
     machine: str
     body: bytes
     cut: bool = False  # the connection closed before the whole body arrived
+    headers: Tuple[Tuple[str, str], ...] = ()
 
 
 def new_client() -> str:
@@ -59,6 +62,15 @@ def new_client() -> str:
 def check(ok: bool, what: str, seen: Any) -> None:
     if not ok:
         raise SystemExit(f"FAILED: {what}; seen: {seen}")
+
+
+def check_each(ok: Callable[[Answer], bool], what: str, answers: List[Answer]) -> None:
+    """Fail if `ok` is false for any answer, after printing each of those answers."""
+    rejected = [answer for answer in answers if not ok(answer)]
+    for a in rejected:
+        print(f"REJECTED ({what}): status {a.status}, cut short: {a.cut}", flush=True)
+        print(f"  headers: {dict(a.headers)}\n  X-Machine-ID: {a.machine or '(none)'}\n  body: {a.body!r}", flush=True)
+    check(not rejected, what, f"{len(rejected)} of {len(answers)} answers rejected, printed above")
 
 
 class Stack:
@@ -81,11 +93,12 @@ class Stack:
         connection.request("GET", path, headers={"X-Forwarded-For": client})
         response = connection.getresponse()
         machine = response.headers.get("X-Machine-ID", "")
+        headers = tuple(response.headers.items())
         try:
-            return Answer(response.status, machine, response.read())
+            return Answer(response.status, machine, response.read(), headers=headers)
         except http.client.IncompleteRead as error:
             connection.close()  # the next request opens a new one
-            return Answer(response.status, machine, error.partial, cut=True)
+            return Answer(response.status, machine, error.partial, cut=True, headers=headers)
 
     def _connection(self) -> http.client.HTTPConnection:
         return http.client.HTTPConnection("127.0.0.1", self.port, timeout=30)
@@ -150,6 +163,37 @@ class Stack:
                 return time.monotonic() - started
             check(time.monotonic() - started < 60, "all workers count in Redis within 60 s", workers)
 
+    def wait_until_dropped(self) -> float:
+        """Seconds until nginx has stopped trying the killed backend: SETTLED answers in a row after one try each.
+
+        nginx keeps the address until DNS says that it is gone, and until then every second request tries it first.
+        X-Upstream-Addr (nginx.conf) lists the addresses that were tried.
+        """
+        started = time.monotonic()
+        in_a_row = 0
+        with contextlib.closing(self._connection()) as connection:
+            while in_a_row < SETTLED:
+                answer = self.get(connection, "/", new_client())
+                check_each(lambda a: a.status == 200, "one backend stopped: every answer is 200", [answer])
+                tried = dict(answer.headers).get("X-Upstream-Addr", "")
+                check(tried != "", "nginx names the addresses it tried", answer)
+                in_a_row = in_a_row + 1 if len(tried.split()) == 1 else 0
+                check(time.monotonic() - started < 60, "nginx drops the killed backend within 60 s", tried)
+        return time.monotonic() - started
+
+    def nginx_errors(self) -> str:
+        """The last errors that nginx logged."""
+        done = subprocess.run(
+            [*self._base, "logs", "--no-log-prefix", "nginx"],
+            env=self._env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+        return "\n".join([line for line in done.stdout.splitlines() if "[error]" in line][-20:])
+
     def events(self, event: str) -> Dict[str, int]:
         """How often each machine has logged the event."""
         return {
@@ -165,15 +209,17 @@ def stack(store: str) -> Iterator[Stack]:
         running.compose("up", "-d", "--wait", "--wait-timeout", "120")
         running.port = int(running.compose("port", "nginx", "80").strip().rsplit(":", 1)[1])
         yield running
+    except SystemExit:
+        print(f"Last errors of nginx ({store}):\n{running.nginx_errors()}", flush=True)
+        raise
     finally:
         running.compose("down", "-v", "--timeout", "1")
 
 
 def allowed(answers: List[Answer]) -> int:
-    codes = Counter(answer.status for answer in answers)
-    check(set(codes) <= {200, 429}, "every answer is 200 or 429", dict(codes))
-    check(all(a.machine == KILLED for a in answers if a.cut), "only a killed backend cuts an answer short", answers)
-    return codes[200]
+    check_each(lambda a: a.status in (200, 429), "every answer is 200 or 429", answers)
+    check_each(lambda a: not a.cut or a.machine == KILLED, "only a killed backend cuts an answer short", answers)
+    return sum(answer.status == 200 for answer in answers)
 
 
 def cut(answers: List[Answer]) -> int:
@@ -193,6 +239,7 @@ def sqlite_repeat(two: Stack) -> Dict[str, Any]:
 
 def shared_limit(two: Stack, what: str, expected: Set[str]) -> int:
     answers = two.burst(new_client())
+    check_each(lambda a: a.machine in expected, f"{what}: answers come from {sorted(expected)}", answers)
     check(machines(answers) == expected, f"{what}: answers come from {sorted(expected)}", machines(answers))
     check(allowed(answers) == LIMIT, f"{what}: exactly the limit", allowed(answers))
     return allowed(answers)
@@ -226,6 +273,7 @@ def redis_repeat(two: Stack) -> Dict[str, Any]:
     row["cut_by_kill"] = sum(map(cut, clients))
     check(row["cut_by_kill"] <= CONNECTIONS, "at most one answer per connection is cut short", row["cut_by_kill"])
     check(row["during_kill"] <= LIMIT, "backend killed mid-run: at most the limit", row["during_kill"])
+    row["drop_seconds"] = round(two.wait_until_dropped(), 2)
     row["one_backend"] = shared_limit(two, "one backend left", {"machine-1"})
     two.compose("up", "-d", "--wait", MACHINES[KILLED])
     two.wait_until_shared()
