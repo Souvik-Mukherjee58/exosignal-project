@@ -60,6 +60,31 @@ flowchart LR
 "While requests run" means a new client after every 120 requests, 160 clients for each failure in total, so some client was always
 spending its limit when things broke.
 
+## A stopped backend and nginx
+
+The check failed once in CI on 2027-01-02: after a backend was killed, an answer came without `X-Machine-ID`. That log does not show
+its status. Killing a backend again and again gave the same picture locally, with status 504 and nginx as the sender.
+
+**Cause.** nginx 1.27.3 reads the addresses of the backends from DNS. If DNS takes the killed backend off the list while a request
+still waits for it, nginx answers 502 or 504 itself and does not ask the other backend. The more requests wait at that moment, the more
+fail.
+
+| Change                                                | Why                                                                                                                     |
+| ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `error_page 502 504 = @again` in `nginx.conf`         | such a request starts once more, with the new list. A 5xx that a backend sends is still passed on                       |
+| `max_fails=0`                                         | one failed connection cannot take the remaining backend out of turn. Alone it made the 504s more frequent               |
+| both backends share the network name `backends`       | Docker answers with the running ones at once. It asked a DNS server outside Docker about a stopped container's own name |
+| the script waits until nginx stops trying the backend | "one backend left" counts only then: 20 answers in a row after one try each, read from the test-only `X-Upstream-Addr`  |
+| the script prints each answer it rejects              | status, headers and body, and the last errors of nginx                                                                  |
+
+Four kills each, without the wait: 32 answers were a 504 without the `error_page` line, none with it. The checks and their limits are
+the same as before.
+
+**Redis down: 61 instead of 60.** Seen once in a local run on 2027-01-02. The name of the stopped Redis was looked up outside Docker,
+3.7 s each time, and a burst took up to 58 s. The limit counts over the last 60 s, so the first requests of a slower burst no longer
+count. `dns: 127.0.0.1` for the backends keeps the lookup inside Docker (0.02 s), and a burst that outlasts the window now fails with
+that reason.
+
 ## Failure modes
 
 | Failure                                                | Effect                                                                                               |
